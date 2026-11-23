@@ -52,7 +52,8 @@ def regular_step(index: pd.DatetimeIndex, method: str) -> pd.Timedelta:
     """Return the single spacing of a regular index, or raise naming the method."""
     if len(index) < 2:
         raise SignalDataError(f"{method} needs at least two timestamps.")
-    diffs = np.unique(np.diff(index.asi8))
+    # In nanoseconds, whatever the index's resolution (pandas 3 may use µs).
+    diffs = np.unique(np.diff(index.as_unit("ns").asi8))
     if len(diffs) != 1:
         raise SignalDataError(
             f"{method} needs a regular time index; put an align or resample step "
@@ -201,7 +202,7 @@ class Forecast(Mapping):
 
 def naive_index(index: pd.DatetimeIndex, step: pd.Timedelta) -> pd.DatetimeIndex:
     """The (UTC) index as naive UTC times carrying the data's frequency."""
-    naive = index.tz_convert("UTC").tz_localize(None)
+    naive = index.tz_convert("UTC").tz_localize(None).as_unit("ns")
     return pd.DatetimeIndex(naive, freq=pd.tseries.frequencies.to_offset(step))
 
 

@@ -1,12 +1,20 @@
 """SignalFrame edge cases: what is refused, and the smaller accessors."""
 
+import datetime as dt
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import flexsignal as fs
-from flexsignal.core import Flag, SignalDataError, StreamMeta, local_timezone
-from flexsignal.core.frame import FLAGS_SUFFIX
+from flexsignal.core import (
+    Flag,
+    SignalDataError,
+    SignalFrame,
+    StreamMeta,
+    local_timezone,
+)
+from flexsignal.core.frame import FLAGS_SUFFIX, _parse_timestamps
 
 
 def _df(n=4):
@@ -164,3 +172,36 @@ def test_an_index_of_plain_text_gets_flex_signals_error_not_a_pandas_warning():
 
     with pytest.raises(fs.SignalDataError, match="could not be parsed as timestamps"):
         fs.SignalFrame.from_frame(pd.DataFrame({"flow": [1.0, 2.0]}, index=["a", "b"]))
+
+
+# -- datetime objects with offsets; describe_flags input ------------------------
+
+
+def _at(hour, offset_hours=None):
+    tz = None if offset_hours is None else dt.timezone(dt.timedelta(hours=offset_hours))
+    return dt.datetime(2025, 3, 9, hour, tzinfo=tz)
+
+
+@pytest.mark.unit
+def test_datetimes_with_changing_offsets_become_utc():
+    # Python datetimes (not strings), each with its own offset, as across DST.
+    index = _parse_timestamps([_at(1, -8), _at(3, -7)], what="index")
+    assert str(index.tz) == "UTC"
+    assert list(index.hour) == [9, 10]
+
+
+@pytest.mark.unit
+def test_datetimes_mixing_offsets_and_none_are_refused():
+    with pytest.raises(SignalDataError, match="mixes timestamps"):
+        _parse_timestamps([_at(1, -8), _at(2)], what="index")
+
+
+@pytest.mark.unit
+def test_describe_flags_refuses_what_is_not_a_timestamp():
+    index = pd.date_range("2025-01-01", periods=3, freq="1h", tz="UTC")
+    sf = SignalFrame(pd.DataFrame({"x": [1.0, np.nan, 3.0]}, index=index))
+    assert "MISSING" in sf.describe_flags("x", "2025-01-01T01:00:00Z")
+    with pytest.raises(SignalDataError, match="is not a timestamp"):
+        sf.describe_flags("x", "soon")
+    with pytest.raises(SignalDataError, match="is not a timestamp"):
+        sf.describe_flags("x", "NaT")

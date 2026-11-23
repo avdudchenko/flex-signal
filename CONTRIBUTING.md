@@ -64,6 +64,12 @@ CI enforces most of these rules.
 
   Algorithm tests are deterministic, with fixed seeds and synthetic data with known injected faults. Every bug fix
   comes with a test that reproduces the bug.
+
+  A test that needs an optional library skips without it (`pytest.importorskip`), so the core can be tested
+  alone. CI doesn't rely on that: its test matrix installs every extra and flex-pse, runs every tier, and sets
+  `FLEXSIGNAL_FULL_TESTS=1`, which turns any skip into a failure. Only the modules listed in
+  `FLEXSIGNAL_ALLOW_MISSING` may be absent there. A separate core-only job checks that the tests skip cleanly
+  without the extras. Run `FLEXSIGNAL_FULL_TESTS=1 pytest -n auto` locally to check nothing skips.
 - **No outside data.** Tests, examples, benchmarks and docs use only two kinds of data:
   - data from flex-signal's synthetic generator (`flexsignal.testing.synthetic`);
   - the public flex-pse test dataset vendored in `src/flexsignal/tests/data/flexpse/`, whose README records its
@@ -196,6 +202,7 @@ the tools with `pip install -e ".[tutorials]"` and edit with `marimo edit tutori
    Add the tutorial to the table in `docs/tutorials/index.md`.
 8. **A tutorial that needs something CI can't install yet** (for example a flex-pse feature only on its `main`)
    lists it with `# needs-module: <module>` lines, so its test skips, and is marked `# docs-page: prerendered`.
+   Add the module to `FLEXSIGNAL_ALLOW_MISSING` in `ci.yml`'s test matrix, or the full run fails on that skip.
    Commit its page, rendered locally where everything is installed:
    `marimo export html tutorials/NN_name.py -o docs/tutorials/prerendered/NN_name.html`. Re-render it whenever the
    tutorial changes, and drop the marker once CI can run it.

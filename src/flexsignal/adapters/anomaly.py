@@ -105,7 +105,7 @@ def _pyod_modules(name: str, path: list[str]) -> list[str]:
     prints install hints for the libraries some detectors need.
     """
     found = list(dict.fromkeys([name.lower(), _snake(name)]))
-    defines = re.compile(rf"^class {re.escape(name)}", re.MULTILINE)
+    defines = re.compile(rf"^class {re.escape(name)}\b", re.MULTILINE)
     for info in pkgutil.iter_modules(path):
         if info.name in found:
             continue
@@ -410,7 +410,7 @@ def ruptures_changepoint(
         bounds.append(n)
     segments = list(zip(bounds[:-1], bounds[1:], strict=True))
     levels = [_segment_level(s, a, b) for a, b in segments]
-    positions = values.index.asi8[present_rows]
+    positions = values.index.as_unit("ns").asi8[present_rows]
     step_ns = step.value
     max_ns = longest * step_ns
 
