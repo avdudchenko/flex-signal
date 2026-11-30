@@ -1,16 +1,24 @@
 """Prepare input and output data for a regressor.
 
 ``X`` and ``y`` must share one index, and time-series regressors need it
-regular and gap-free. :func:`~flexsignal.handoff.fit_data` joins the input and
-output frames on their timestamps, optionally resamples them, and deals with
-gaps. Every step is logged, and the result carries a sha256 of the prepared data
+regular and gap-free. :func:`~flexsignal.handoff.fit_data` labels each sample by
+the start of the period it describes, as flex-pse stamps a time step and
+:func:`~flexsignal.handoff.to_grid` puts model inputs; optionally resamples;
+joins the input and output frames; and deals with gaps. Every step is logged,
+and the result carries a sha256 of the prepared data
 (:func:`~flexsignal.handoff.data_hash`): the same data gives the same hash on
 every run.
 
 flex-signal stops at the prepared ``X, y``: pass them to a regressor yourself,
 e.g. flex-pse's ``LinearRegressor().fit(X, y, input_units=fit.input_units,
-output_units=fit.output_units)``. (Moved from flex-orchestrator,
-unchanged.)
+output_units=fit.output_units)``. (Moved from flex-orchestrator; the
+``timestamp`` relabelling was added here first.)
+
+A fitted surrogate reads the prepared index as flex-pse step starts: ARIMA's
+history starts at the first row's label, and its last row seeds the step right
+after it. End-stamped data left on its own stamps would put every history value
+one step late, and with ``end=D`` the sample covering the step before ``D``
+would seed neither the history nor the model day.
 """
 
 from __future__ import annotations
@@ -26,6 +34,7 @@ import pandas as pd
 
 from flexsignal.core.exceptions import SignalConfigError, SignalDataError
 from flexsignal.core.frame import SignalFrame
+from flexsignal.core.meta import DEFAULT_TIMESTAMP, TimestampMark
 from flexsignal.handoff.options import FitPrep, _utc
 
 __all__ = ["FitData", "data_hash", "fit_data", "split_holdout"]
@@ -41,6 +50,8 @@ class FitData:
         units: ``{column: units or None}`` for every column.
         steps: What was done, in order, e.g. ``{"step": "align", ...}``.
         data_hash: See :func:`data_hash`.
+        timestamp: ``{column: "end" | "start"}``, what each column's stamps
+            marked before its rows were labelled by their period's start.
     """
 
     X: pd.DataFrame
@@ -48,6 +59,7 @@ class FitData:
     units: dict[str, str | None]
     steps: list[dict[str, Any]] = field(default_factory=list)
     data_hash: str = ""
+    timestamp: dict[str, TimestampMark] = field(default_factory=dict)
 
     @property
     def input_units(self) -> dict[str, str | None]:
@@ -60,9 +72,12 @@ class FitData:
         return self.units.get(self.y.columns[0])
 
 
-def _frame_and_units(item: Any) -> tuple[pd.DataFrame, dict[str, str | None]]:
+def _frame_and_units(
+    item: Any,
+) -> tuple[pd.DataFrame, dict[str, str | None], dict[str, TimestampMark | None]]:
+    """Values, units and stamp marks of a SignalFrame or DataFrame."""
     if isinstance(item, SignalFrame):
-        return item.values, item.units
+        return item.values, item.units, {c: m.timestamp for c, m in item.meta.items()}
     if (
         isinstance(item, tuple)
         and len(item) == 2
@@ -70,9 +85,9 @@ def _frame_and_units(item: Any) -> tuple[pd.DataFrame, dict[str, str | None]]:
         and isinstance(item[1], Mapping)
     ):
         frame, units = item
-        return frame, {c: units.get(c) for c in frame.columns}
+        return frame, {c: units.get(c) for c in frame.columns}, {}
     if isinstance(item, pd.DataFrame):
-        return item, dict.fromkeys(item.columns)
+        return item, dict.fromkeys(item.columns), {}
     raise SignalConfigError(
         "expected a SignalFrame, a DataFrame or (DataFrame, units), got "
         f"{type(item).__name__}."
@@ -92,6 +107,15 @@ def fit_data(
 ) -> FitData:
     """Join input and output data and prepare it for a regressor.
 
+    The steps, in order: label every sample by the start of the period it
+    describes (``timestamp``; with ``resample``, bin each source on the same
+    epoch-anchored edges instead), join the sources (``align``), keep the rows
+    labelled in ``[start, end)``, check ``max_rows``, deal with ``gaps``, then
+    apply ``timezone`` and ``rename``. Rows are thus labelled the way flex-pse
+    stamps a time step and :func:`~flexsignal.handoff.to_grid` puts model
+    inputs: with end-stamped data and ``end=D``, the last row is the step before
+    ``D``, holding the sample stamped ``D``.
+
     Args:
         X: The inputs: a SignalFrame, a DataFrame, ``(DataFrame, units)``, or a
             list of them (one per source).
@@ -106,7 +130,8 @@ def fit_data(
         SignalConfigError: If two sources give the same column, or ``y`` isn't
             one column.
         SignalDataError: If there are too many rows, gaps remain that ``prep``
-            doesn't allow, or no rows are left.
+            doesn't allow, no rows are left, or end-stamped data without
+            ``resample`` has no regular spacing to relabel by.
 
     Example:
         >>> import pandas as pd
@@ -114,8 +139,11 @@ def fit_data(
         >>> t = pd.date_range("2025-01-01", periods=3, freq="h", tz="UTC")
         >>> flow = pd.DataFrame({"flow": [1.0, 2.0, 3.0]}, index=t)
         >>> power = pd.DataFrame({"power": [2.0, 4.0, 6.0]}, index=t)
-        >>> fit_data(flow, power).X.shape
-        (3, 1)
+        >>> fit = fit_data(flow, power)  # stamped at the end of each hour
+        >>> fit.X.shape, str(fit.X.index[0])
+        ((3, 1), '2024-12-31 23:00:00+00:00')
+        >>> str(fit_data(flow, power, {"timestamp": "start"}).X.index[0])
+        '2025-01-01 00:00:00+00:00'
     """
     if prep is None:
         prep = FitPrep()
@@ -123,8 +151,8 @@ def fit_data(
         prep = FitPrep.model_validate(prep)
     xs = [_frame_and_units(item) for item in _as_list(X)]
     ys = [_frame_and_units(item) for item in _as_list(y)]
-    x_columns = [c for frame, _ in xs for c in frame.columns]
-    y_columns = [c for frame, _ in ys for c in frame.columns]
+    x_columns = [c for frame, *_ in xs for c in frame.columns]
+    y_columns = [c for frame, *_ in ys for c in frame.columns]
     every = x_columns + y_columns
     repeated = sorted({c for c in every if every.count(c) > 1})
     if repeated:
@@ -133,13 +161,28 @@ def fit_data(
         )
     if len(y_columns) != 1:
         raise SignalConfigError(f"y must give one column; it gives {y_columns}.")
-    units = {c: u for _, part in xs + ys for c, u in part.items()}
-    data = pd.concat(
-        [frame for frame, _ in xs + ys], axis=1, join=prep.align, sort=True
-    ).sort_index()
+    units = {c: u for _, part, _ in xs + ys for c, u in part.items()}
+    marks: dict[str, TimestampMark] = {
+        c: prep.timestamp or stored.get(c) or DEFAULT_TIMESTAMP
+        for frame, _, stored in xs + ys
+        for c in frame.columns
+    }
+    shifts: dict[str, str | None] = {}
+    frames = [_relabel(frame, marks, prep, shifts) for frame, _, _ in xs + ys]
     steps: list[dict[str, Any]] = [
-        {"step": "align", "how": prep.align, "rows": len(data)}
+        {"step": "timestamp", "marks": dict(marks), "shift": shifts}
     ]
+    if prep.resample is not None:
+        steps.append(
+            {
+                "step": "resample",
+                "freq": prep.resample.freq,
+                "agg": prep.resample.agg,
+                "origin": "epoch",
+            }
+        )
+    data = pd.concat(frames, axis=1, join=prep.align, sort=True).sort_index()
+    steps.append({"step": "align", "how": prep.align, "rows": len(data)})
     if prep.start is not None or prep.end is not None:
         keep = np.ones(len(data), dtype=bool)
         index = _as_utc(data.index)
@@ -155,16 +198,6 @@ def fit_data(
         raise SignalDataError(
             f"The selected data has {len(data)} rows, more than max_rows="
             f"{prep.max_rows}; narrow the window or resample."
-        )
-    if prep.resample is not None:
-        data = data.resample(prep.resample.freq).agg(prep.resample.agg)
-        steps.append(
-            {
-                "step": "resample",
-                "freq": prep.resample.freq,
-                "agg": prep.resample.agg,
-                "rows": len(data),
-            }
         )
     data = _gaps(data, prep, steps)
     if data.empty:
@@ -190,12 +223,91 @@ def fit_data(
             )
         data = data.rename(columns=prep.rename)
         units = {prep.rename.get(c, c): u for c, u in units.items()}
+        marks = {prep.rename.get(c, c): m for c, m in marks.items()}
         x_columns = [prep.rename.get(c, c) for c in x_columns]
         y_columns = [prep.rename.get(c, c) for c in y_columns]
         steps.append({"step": "rename", "columns": dict(prep.rename)})
-    prepared = FitData(X=data[x_columns], y=data[y_columns], units=units, steps=steps)
+    prepared = FitData(
+        X=data[x_columns],
+        y=data[y_columns],
+        units=units,
+        steps=steps,
+        timestamp=marks,
+    )
     prepared.data_hash = data_hash(prepared.X, prepared.y)
     return prepared
+
+
+def _relabel(
+    frame: pd.DataFrame,
+    marks: Mapping[str, TimestampMark],
+    prep: FitPrep,
+    shifts: dict[str, str | None],
+) -> pd.DataFrame:
+    """Label one source's rows by the start of the period each describes.
+
+    Each group of columns with the same mark is relabelled on its own and the
+    groups are joined again, so a source never mixes conventions. With
+    ``prep.resample`` the groups are binned on epoch-anchored edges, closed on
+    the right for end-stamped samples; without it, end-stamped samples move one
+    sample spacing earlier. ``shifts`` records the shift per column.
+    """
+    groups: dict[TimestampMark, list[str]] = {}
+    for column in frame.columns:
+        groups.setdefault(marks[column], []).append(column)
+    parts = []
+    for mark, columns in groups.items():
+        part = frame[columns]
+        shift = None
+        if prep.resample is not None:
+            part = part.resample(
+                prep.resample.freq,
+                closed="right" if mark == "end" else "left",
+                label="left",
+                origin="epoch",
+            ).agg(prep.resample.agg)
+        elif mark == "end" and len(part):
+            spacing = _spacing(part.index, columns)
+            part = part.set_axis(part.index - spacing)
+            shift = _offset_text(spacing)
+        shifts.update(dict.fromkeys(columns, shift))
+        parts.append(part)
+    if len(parts) == 1:
+        return parts[0]
+    return pd.concat(parts, axis=1, sort=True)[list(frame.columns)]
+
+
+def _spacing(index: pd.Index, columns: list[str]) -> pd.Timedelta:
+    """The sample spacing of end-stamped data, which must be regular.
+
+    Missing samples are allowed (each gap must be a whole number of spacings);
+    anything else can't be told apart from samples of different lengths.
+    """
+    times = pd.DatetimeIndex(index).sort_values()
+    gaps = pd.Series(times[1:] - times[:-1])
+    advice = (
+        "Set prep.resample to bin it, or prep.timestamp='start' if the samples are "
+        "stamped at the start of their period."
+    )
+    if gaps.empty:
+        raise SignalDataError(
+            f"Columns {columns} are stamped at the end of their period but have one "
+            f"sample, so its period's start isn't known. {advice}"
+        )
+    spacing = gaps.median()
+    if spacing <= pd.Timedelta(0) or (gaps % spacing != pd.Timedelta(0)).any():
+        raise SignalDataError(
+            f"Columns {columns} are stamped at the end of their period, but their "
+            "samples aren't evenly spaced, so each period's start isn't known. "
+            f"{advice}"
+        )
+    return spacing
+
+
+def _offset_text(spacing: pd.Timedelta) -> str:
+    """``1h``-style text for a spacing, as pandas writes offsets."""
+    offset = pd.tseries.frequencies.to_offset(spacing)
+    return f"{offset.n}{offset.rule_code}"
 
 
 def _as_utc(index: pd.Index) -> pd.DatetimeIndex:

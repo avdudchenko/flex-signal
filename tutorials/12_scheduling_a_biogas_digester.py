@@ -505,8 +505,13 @@ def _(mo):
 
     `handoff.fit_data` prepares the data:
 
+    - every row is labelled by the start of its 15 minutes, as flex-pse
+      stamps a time step and `to_grid` puts the model day. The plant data is
+      stamped at the end of each 15 minutes, so the row labelled 09:00 holds
+      the sample stamped 09:15;
     - `start` and `end` take the 15 days before the model day (`end` is
-      exclusive);
+      exclusive, on those labels: the last row holds the sample stamped at
+      the model day's start, and the model's first step reads the next one);
     - `rename` gives the columns the names of the `Digestor`'s own
       variables, because a surrogate's inputs and output must be model
       variables;
@@ -790,7 +795,9 @@ def _(Path, clean, model_start, pd, surrogate, tempfile):
         )
     )
 
-    _history = clean.values.loc[: model_start.tz_localize("UTC") - pd.Timedelta("1ns")]
+    # The samples before the model day: stamped at their period's end, up to
+    # and including the day's start, as fit_data takes them.
+    _history = clean.values.loc[: model_start.tz_localize("UTC")]
     MEAN_FEED = float(_history["feed"][_history["feed"] > 0].mean())  # m³/h, fed
     TANK_MAX = 8.0 * MEAN_FEED  # m³
     TANK_INIT = 0.5 * TANK_MAX

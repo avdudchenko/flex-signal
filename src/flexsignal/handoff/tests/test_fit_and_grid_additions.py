@@ -23,9 +23,8 @@ def test_a_window_keeps_rows_from_start_to_before_end():
     assert fit.X.index[0] == pd.Timestamp("2025-01-01T06:00Z")
     assert fit.X.index[-1] == pd.Timestamp("2025-01-01T23:00Z")
     assert len(fit.X) == 18
-    assert {"step": "window", "start": "2025-01-01T06:00Z"}.items() <= fit.steps[
-        1
-    ].items()
+    window = next(s for s in fit.steps if s["step"] == "window")
+    assert {"step": "window", "start": "2025-01-01T06:00Z"}.items() <= window.items()
 
 
 @pytest.mark.unit
@@ -52,7 +51,9 @@ def test_timezone_gives_the_models_naive_wall_clock():
     X, y = _frames()
     fit = fit_data(X, y, {"timezone": "America/Los_Angeles"})
     assert fit.X.index.tz is None
-    assert fit.X.index[0] == pd.Timestamp("2024-12-31T16:00")  # UTC-8
+    # UTC-8, and the first sample (stamped 00:00Z, end-stamped) is the hour
+    # starting 23:00Z.
+    assert fit.X.index[0] == pd.Timestamp("2024-12-31T15:00")
     assert fit_data(X, y).X.index.tz is not None  # default unchanged
 
 

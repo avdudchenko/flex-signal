@@ -2315,7 +2315,7 @@
     },
     "Resample": {
       "additionalProperties": false,
-      "description": "Aggregate every stream into fixed time bins.\n\nA bin's samples depend on what each stream's timestamps mark\n(:attr:`~flexsignal.core.StreamMeta.timestamp`). A stream stamped at the end\nof each period (``end``, the default for measured data) takes the samples in\n``(t - freq, t]`` into the bin labelled ``t``, its end, so its stamps still\nmark ends. A stream stamped at the start (``start``) takes ``[t, t + freq)``\ninto the bin labelled ``t``, its start. Bins are anchored at multiples of\n``freq`` from the Unix epoch. A bin's flags are the OR of its samples'\nflags, plus ``RESAMPLED`` when it has a value. A bin with no samples at all\nis flagged ``MISSING``.",
+      "description": "Aggregate every stream into fixed time bins.\n\nA bin's samples depend on what each stream's timestamps mark\n(``timestamp`` in :class:`~flexsignal.core.StreamMeta`). A stream stamped at the end\nof each period (``end``, the default for measured data) takes the samples in\n``(t - freq, t]`` into the bin labelled ``t``, its end, so its stamps still\nmark ends. A stream stamped at the start (``start``) takes ``[t, t + freq)``\ninto the bin labelled ``t``, its start. Bins are anchored at multiples of\n``freq`` from the Unix epoch. A bin's flags are the OR of its samples'\nflags, plus ``RESAMPLED`` when it has a value. A bin with no samples at all\nis flagged ``MISSING``.",
       "properties": {
         "agg": {
           "default": "mean",

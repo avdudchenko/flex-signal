@@ -29,7 +29,14 @@ def test_prepare_aligns_and_hashes():
     ys = [frame[["power_electrical"]]]
     inner = fit_data(xs, ys)
     assert len(inner.X) == 5
-    assert inner.steps[0] == {"step": "align", "how": "inner", "rows": 5}
+    # The frames carry no mark, so they're taken as end-stamped and labelled
+    # an hour earlier first; the join comes after.
+    assert inner.steps[0] == {
+        "step": "timestamp",
+        "marks": {"permeate": "end", "power_electrical": "end"},
+        "shift": {"permeate": "1h", "power_electrical": "1h"},
+    }
+    assert inner.steps[1] == {"step": "align", "how": "inner", "rows": 5}
     assert fit_data(xs, ys).data_hash == inner.data_hash == data_hash(inner.X, inner.y)
     changed = fit_data([frame[["permeate"]].iloc[1:] + 1], ys)
     assert changed.data_hash != inner.data_hash
@@ -76,8 +83,11 @@ def test_resample_and_guards():
     frame = ro_frame(6)
     xs, ys = [frame[["permeate"]]], [frame[["power_electrical"]]]
     result = fit_data(xs, ys, {"resample": {"freq": "2h", "agg": "max"}})
-    assert len(result.X) == 3
+    # End-stamped 00:00..05:00 bins as (22, 0], (0, 2], (2, 4], (4, 6]: 4 rows.
+    assert len(result.X) == 4
     assert result.steps[1]["step"] == "resample"
+    start = {"resample": {"freq": "2h", "agg": "max"}, "timestamp": "start"}
+    assert len(fit_data(xs, ys, start).X) == 3  # [0, 2), [2, 4), [4, 6)
     with pytest.raises(SignalDataError, match="more than max_rows=2"):
         fit_data(xs, ys, {"max_rows": 2})
     with pytest.raises(SignalConfigError, match="more than one selector"):

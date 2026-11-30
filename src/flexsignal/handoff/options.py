@@ -158,7 +158,24 @@ class FitResample(StrictModel):
 
 
 class FitPrep(StrictModel):
-    """How input and output data are prepared before a regressor is fitted."""
+    """How input and output data are prepared before a regressor is fitted.
+
+    The prepared rows are labelled by the start of the period they describe, as
+    flex-pse stamps a time step, and as :func:`~flexsignal.handoff.to_grid` puts
+    model inputs. ``timestamp`` says how the samples are stamped.
+    """
+
+    timestamp: TimestampMark | None = Field(
+        None,
+        description=(
+            "What a sample's timestamp marks: the end or the start of the period its "
+            "value describes. flex-pse stamps a step by its start, so end-stamped "
+            "samples are labelled one sample spacing earlier (or, with resample, the "
+            "row labelled t takes the samples stamped in (t, t + freq]), and "
+            "start-stamped samples keep their stamps (resample takes [t, t + freq)). "
+            "Default: each stream's StreamMeta.timestamp, else end."
+        ),
+    )
 
     align: Literal["inner", "outer"] = Field(
         "inner",
@@ -191,12 +208,17 @@ class FitPrep(StrictModel):
     start: str | None = Field(
         None,
         description=(
-            "Keep rows from this time on (ISO 8601; without a zone it means UTC)."
+            "Keep rows labelled from this time on (ISO 8601; without a zone it means "
+            "UTC). Rows are labelled by their period's start."
         ),
     )
     end: str | None = Field(
         None,
-        description="Keep rows before this time (ISO 8601; without a zone, UTC).",
+        description=(
+            "Keep rows labelled before this time (ISO 8601; without a zone, UTC). "
+            "Rows are labelled by their period's start, so with end-stamped data "
+            "the last row kept holds the sample stamped at end."
+        ),
     )
     rename: dict[str, str] = Field(
         default_factory=dict,

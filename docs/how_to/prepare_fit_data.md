@@ -18,9 +18,11 @@ clean = fs.run(pipe.spec, case.signal()).signal
 
 ## 2. Prepare `X` and `y`
 
-Pick the inputs and the one output. `fit_data` joins them on time, resamples, and applies a gap rule. The spikes the
-cleaning removed are gaps now. Hourly means average over them, and `gaps="drop"` leaves out any hour that is still
-empty:
+Pick the inputs and the one output. `fit_data` resamples them, joins them on time, and applies a gap rule. The
+spikes the cleaning removed are gaps now. Hourly means average over them, and `gaps="drop"` leaves out any hour that
+is still empty. Each row is labelled by the start of its hour, as flex-pse stamps a time step: the synthetic data is
+stamped at the end of each sample, so the row labelled 09:00 averages the samples stamped after 09:00, up to and
+including 10:00:
 
 ```python
 fit = handoff.fit_data(
@@ -28,7 +30,7 @@ fit = handoff.fit_data(
     clean.select(["pressure"]),    # y: one output
     {"resample": {"freq": "1h"}, "gaps": "drop"},
 )
-print(fit.X.shape, fit.units, fit.steps[-1])
+print(fit.X.shape, fit.units, fit.timestamp, fit.steps[-1])
 print(fit.data_hash)             # the same data always gives the same hash
 ```
 
@@ -70,7 +72,7 @@ fit = handoff.fit_data(
     {
         "resample": {"freq": "1h"},
         "gaps": "drop",
-        "start": "2025-01-07",                  # keep rows from here (UTC without a zone)
+        "start": "2025-01-07",                  # keep rows labelled from here (UTC without a zone)
         "end": "2025-01-09",                    # ... up to, not including, here
         "rename": {"flow": "flow_in", "pressure": "pressure_out"},  # the model's names
         "timezone": "America/Los_Angeles",      # naive wall-clock times, as the model runs
@@ -82,3 +84,12 @@ assert list(fit.X.columns) == ["flow_in"] and fit.X.index.tz is None
 `timezone` matters for time-series surrogates such as flex-pse's ARIMA, whose fitted history is dated by the index:
 it must be on the same naive clock as the model's time steps, as `to_grid` gives them with
 `GridOptions(timezone=...)`.
+
+## Data stamped at the start of each period
+
+Rows are labelled by their period's start whichever way the data is stamped, so the `end` window above means the
+same hours for both. Data stamped at the *end* of each period (the default, as meters and historians stamp it)
+moves one sample spacing earlier, or with `resample` the hour labelled `t` takes the samples stamped in
+`(t, t + 1h]`. Data stamped at the *start* keeps its stamps. Say which with each stream's `timestamp`
+(`SignalFrame.from_frame(df, timestamp="start")`), or for every stream with `"timestamp": "start"` in the options.
+`fit.timestamp` records what was used ([What a timestamp marks](../explanation/flexpse_integration.md#fit-data)).

@@ -421,8 +421,11 @@ def _(mo):
 
     flex-pse models often describe a unit with a fitted surrogate, such as
     pressure or power from flow. `handoff.fit_data` prepares the data: it
-    joins the inputs and the one output on time, resamples, applies a gap
-    rule, logs each step, and hashes the result. flex-signal stops there; you
+    labels each hour by its start, as `to_grid` does, so a row means the same
+    hour in the fit and in the model (the data is stamped at the end of each
+    sample, so an hour takes the samples stamped after its start, up to and
+    including its end); joins the inputs and the one output; applies a gap
+    rule; logs each step; and hashes the result. flex-signal stops there; you
     fit flex-pse's regressor yourself.
 
     Here the synthetic plant's pressure follows its flow
@@ -530,7 +533,8 @@ def _(
     assert abs(coefficients["flow"] - 0.01) < 0.002
     assert abs(coefficients["intercept"] - 4.0) < 0.2
     assert scores["rmse"] < 0.05
-    assert fit.steps[0]["step"] == "align"
+    assert [s["step"] for s in fit.steps[:3]] == ["timestamp", "resample", "align"]
+    assert fit.timestamp == {"flow": "end", "pressure": "end"}
     return
 
 

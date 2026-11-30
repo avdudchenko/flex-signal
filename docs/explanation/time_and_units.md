@@ -67,9 +67,11 @@ A timestamp can mark the end of the period its value describes (a historian's ho
 16:00 to 17:00) or its start (a day-ahead price stamped 16:00 covers 16:00 to 17:00). Each stream carries which, in
 the `timestamp` of its {class}`~flexsignal.core.StreamMeta`: `"end"` or `"start"`, set with
 `timestamp=` on `from_frame`, `read_csv`, `read_parquet` and a spec's `csv` and `parquet` inputs. A stream without
-one is taken as `"end"`, as measured data almost always is. `resample` bins by it and
-{func}`~flexsignal.handoff.to_grid` lines data up with flex-pse's time steps by it
-([What a timestamp marks](flexpse_integration.md#what-a-timestamp-marks)).
+one is taken as `"end"`, as measured data almost always is. `resample` bins by it, and
+{func}`~flexsignal.handoff.to_grid` and {func}`~flexsignal.handoff.fit_data` label data by the start of the period
+it describes, as flex-pse stamps its time steps
+([What a timestamp marks](flexpse_integration.md#what-a-timestamp-marks)). A fit and the model it feeds then
+agree on which hour a value belongs to.
 
 Local, naive time appears in only one place: the flex-pse boundary. flex-pse models run on the facility's local
 wall clock, and the conversion happens there.

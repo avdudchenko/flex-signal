@@ -116,6 +116,13 @@ from JSON specs, and hand the result to flex-pse models and flex-orchestrator st
   `start`/`end` window, a `rename` to the regressor's names, and a `timezone` for the model's wall clock) and
   `split_holdout` for surrogate fits, and `grids_of` / `scope_of` /
   `targets` for models with several time blocks. They carry flex-orchestrator's own behaviour and tests.
+- `fit_data` follows the same `timestamp` convention as `to_grid`: each row is labelled by the start of the period
+  it describes, as flex-pse stamps a step. End-stamped samples move one sample spacing earlier (irregular ones need
+  `resample`), and `resample` bins them as `(t, t + freq]` on epoch-anchored edges; `FitPrep.timestamp` overrides
+  each stream's mark, and `FitData.timestamp` records it. Relabelling comes first, then `align`, the `start`/`end`
+  window (on the new labels), `max_rows` and `gaps`. So a fitted ARIMA history ends where the model day's first step
+  begins, without skipping or reusing a sample. Fits of end-stamped data get new labels, and so a new `data_hash`,
+  than the code moved from flex-orchestrator gave.
 - `flexsignal.integrations.flexpse`: `time_grid`, `time_scopes` and `apply_values` for flex-pse specs and built
   models, against the latest flex-pse release (0.3.1). `import flexsignal` never imports flex-pse, pyomo, idaes or
   torch.

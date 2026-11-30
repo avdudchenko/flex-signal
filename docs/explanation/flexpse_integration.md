@@ -91,9 +91,27 @@ year and month, are flex-orchestrator's job; it calls these functions once per h
 
 ## Fit data
 
-{func}`~flexsignal.handoff.fit_data` joins input and output frames (`align="inner"` keeps the timestamps they share),
-optionally resamples them, and applies a gap rule (`error`, `drop`, `interpolate`, or keep the `longest_segment`
-without gaps). It logs every step and hashes the result, so a fit can say exactly which data it used.
+{func}`~flexsignal.handoff.fit_data` labels every row by the start of the period it describes, by the same
+[timestamp](#what-a-timestamp-marks) rule as `to_grid`. It then joins input and output frames (`align="inner"`
+keeps the rows they share), keeps the `start`/`end` window, and applies a gap rule (`error`, `drop`, `interpolate`,
+or keep the `longest_segment` without gaps). It logs every step and hashes the result, so a fit can say exactly which
+data it used.
+
+The rule matters most for time-series surrogates. flex-pse's ARIMA history is dated by the fit's index, and its last
+row seeds the step right after it. Hourly data stamped at each hour's end, fitted with `end=D`, gives a last row
+labelled `D - 1h` holding the sample stamped `D`; `to_grid` gives the model's first step, `D`, the sample stamped
+`D + 1h`. Each sample is used once, and each value sits on the hour it describes. Left on the raw stamps, the
+history would run one hour late, and the sample stamped `D` would be in neither.
+
+| Data stamped | `resample` | Row labelled `t` holds |
+|---|---|---|
+| `end` (default) | none | the sample stamped `t + spacing` (the samples must be evenly spaced; missing ones are fine) |
+| `end` | `freq` | the samples stamped in `(t, t + freq]` |
+| `start` | none | the sample stamped `t` |
+| `start` | `freq` | the samples stamped in `[t, t + freq)` |
+
+The mark comes from each stream's {class}`~flexsignal.core.StreamMeta`, or `FitPrep(timestamp=...)` for every
+stream, and {attr}`~flexsignal.handoff.FitData.timestamp` records what was used.
 {func}`~flexsignal.handoff.split_holdout` keeps the end of the data for testing, and
 {func}`flexsignal.eval.metrics` scores predictions.
 
