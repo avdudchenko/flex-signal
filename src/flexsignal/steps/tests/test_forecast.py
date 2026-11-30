@@ -19,7 +19,9 @@ def _hourly(days=14, seed=1):
     case = synthetic.plant(seed=seed, periods=days * 288)
     pipe = fs.Pipeline([fs.select.Resample(freq="1h")], name="hourly")
     hourly = fs.run(pipe.spec, case.signal()).signal.select(["flow", "temperature"])
-    return hourly, case.underlying["flow"].resample("1h").mean()
+    # Binned as resample bins end-stamped data: (t - 1h, t] labelled t.
+    truth = case.underlying["flow"].resample("1h", closed="right", label="right")
+    return hourly, truth.mean()
 
 
 def _series(values, start="2025-01-01", freq="1h", name="y", units="m^3/hr"):
@@ -219,7 +221,8 @@ def test_a_fitted_forecaster_saves_as_json_and_forecasts_new_data(tmp_path):
     json.dumps(fitted.to_payload())
     loaded = fs.FittedPipeline.load(fitted.save(tmp_path / "fitted"))
     new = loaded.transform(hourly)
-    assert new.meta["flow"].issue_time == "2025-01-19T23:00:00+00:00"
+    # The last hourly bin ends at midnight: the data runs to 23:55 on the 19th.
+    assert new.meta["flow"].issue_time == "2025-01-20T00:00:00+00:00"
     again = fitted.transform(hourly)
     assert new.values.equals(again.values)
 

@@ -28,6 +28,7 @@ from pydantic import (
 )
 
 from flexsignal.core.frame import SignalFrame
+from flexsignal.core.meta import TimestampMark
 from flexsignal.core.registry import get_step_class
 from flexsignal.core.times import check_duration, check_timestamp
 
@@ -198,6 +199,14 @@ class ParquetInput(StrictModel):
         description="Slot name; data bound to this name replaces the file."
     )
     path: str = Field(description="Path to the file, relative to the spec file.")
+    timestamp: TimestampMark | None = Field(
+        None,
+        description=(
+            "What every stream's timestamps mark: end (the end of the period each "
+            "value describes, as meters and historians stamp it) or start (as "
+            "flex-pse stamps its time steps). If omitted, a stream is taken as end."
+        ),
+    )
 
 
 class CsvInput(StrictModel):
@@ -220,6 +229,21 @@ class CsvInput(StrictModel):
     )
     units: dict[str, str] = Field(
         default_factory=dict, description="Units per stream, e.g. {flow: m^3/hr}."
+    )
+    timestamp: TimestampMark | None = Field(
+        None,
+        description=(
+            "What every stream's timestamps mark: end (the end of the period each "
+            "value describes, as meters and historians stamp it) or start (as "
+            "flex-pse stamps its time steps). If omitted, a stream is taken as end."
+        ),
+    )
+    time_format: str | None = Field(
+        None,
+        description=(
+            "How the timestamps are written, as a pandas.to_datetime format such "
+            "as %d/%m/%Y %H:%M. If omitted, they must be ISO 8601."
+        ),
     )
 
 

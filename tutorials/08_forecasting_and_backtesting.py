@@ -94,10 +94,12 @@ def _(synthetic):
     )
     raw = case.signal()
     # The true hourly flow, one day longer than the data: tomorrow included.
+    # Binned as the resample step bins sensor data, which is stamped at the
+    # end of each period: the hour stamped 01:00 is 00:00 to 01:00.
     truth = (
         synthetic.plant(seed=7, periods=(DAYS + 1) * 288)
         .underlying["flow"]
-        .resample("1h")
+        .resample("1h", closed="right", label="right")
         .mean()
     )
     return raw, truth
@@ -147,8 +149,8 @@ def _(backtest, forecast, fs, mo):
     _skill = backtest.summary().set_index("method").loc["forecast_structural", "skill"]
     # Display only (marimo): render the result as formatted text.
     mo.md(f"""
-    The forecast was issued at **{forecast.meta["flow"].issue_time}**, the last
-    hour with data, and fills the **{int(_ahead.sum())}** hours after it,
+    The forecast was issued at **{forecast.meta["flow"].issue_time}**, the end
+    of the last hour with data, and fills the **{int(_ahead.sum())}** hours after it,
     flagged `FORECAST`. `flow__q10` and `flow__q90` hold its 80% interval. In
     the backtest, its skill against seasonal-naive is **{_skill:.2f}**: its
     RMSE is {1 - _skill:.0%} of the baseline's.
@@ -186,7 +188,7 @@ def _(mo):
 @app.cell
 def _(SEASONS, fs, pipe, raw):
     # The same cleaning, each method in turn, issued a day before the data ends.
-    ISSUE = "2025-01-25T23:00:00Z"
+    ISSUE = "2025-01-26T00:00:00Z"
     METHODS = {
         "forecast_persistence": fs.forecast.Persistence(
             "flow", horizon="1D", quantiles=[0.1, 0.9]
@@ -227,7 +229,7 @@ def _(METHODS, mo):
 @app.cell
 def _(COLORS, METHOD_COLORS, fs, last_day, np, plt, shown, style, truth):
     _fig, _ax = plt.subplots(figsize=(9, 3.4))
-    _history = truth.loc["2025-01-23":"2025-01-25"]
+    _history = truth.loc["2025-01-23":"2025-01-26 00:00"]
     _ax.plot(_history.index, _history, color=COLORS["truth"], lw=1.2, label="true flow")
     errors = {}
     for _kind, _sf in last_day.items():
@@ -252,7 +254,8 @@ def _(COLORS, METHOD_COLORS, fs, last_day, np, plt, shown, style, truth):
             lw=1.6 if _kind == shown.value else 1.0,
             label=f"{_kind.removeprefix('forecast_')} (RMSE {errors[_kind]:.2f})",
         )
-    _truth_day = truth.loc["2025-01-26"]
+    # The forecast day's hours, stamped at their ends: 01:00 to midnight.
+    _truth_day = truth.loc["2025-01-26 01:00":"2025-01-27 00:00"]
     _ax.plot(_truth_day.index, _truth_day, color=COLORS["truth"], lw=1.2, ls="--")
     _ax.axvline(_truth_day.index[0], color="#a0aec0", lw=0.8)
     style(_ax, "flow [m³/h]").set_title(
@@ -438,10 +441,12 @@ def _(COLORS, forecast, fs, model, np, plt, pyo, style, truth, values):
         sharex=True,
         gridspec_kw={"height_ratios": [3, 1.4]},
     )
+    # The forecast's rows are stamped at the end of each hour, so each value is
+    # drawn over the hour that ends at its stamp (where="pre").
     _ax.step(
         _times,
         pump_flow,
-        where="post",
+        where="pre",
         color=COLORS["signal"],
         lw=1.4,
         label="pump flow fixed in the model",
@@ -466,7 +471,7 @@ def _(COLORS, forecast, fs, model, np, plt, pyo, style, truth, values):
         _times,
         _low,
         _high,
-        step="post",
+        step="pre",
         color=COLORS["signal"],
         alpha=0.2,
         lw=0,
@@ -522,7 +527,7 @@ def _(errors, forecast, fs, scores, status, summary, tomorrow_error, values):
     assert errors["forecast_structural"] < errors["forecast_seasonal_naive"] / 2
     assert (scores.scores["n"] == 24).all()
     assert int(forecast.has_flag(fs.Flag.FORECAST)["flow"].sum()) == 24
-    assert forecast.meta["flow"].issue_time == "2025-01-26T23:00:00+00:00"
+    assert forecast.meta["flow"].issue_time == "2025-01-27T00:00:00+00:00"
     assert status == "optimal"
     assert values.estimated["flow"] == 24
     assert tomorrow_error < 3

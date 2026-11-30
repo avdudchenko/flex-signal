@@ -213,6 +213,14 @@ def _(mo):
     model). `to_grid` converts the UTC data to the facility's time zone,
     drops the zone, and averages the 5-minute samples in each step.
 
+    Which samples are "in" a step depends on what their timestamps mark. A
+    historian stamps the end of each period, so the step stamped 17:00
+    (17:00 to 18:00) takes the samples stamped after 17:00, up to and
+    including 18:00. That's `timestamp="end"`, the default, as
+    flex-orchestrator has it. Data stamped by each period's start, such as
+    a Green Button export, takes `timestamp="start"`, set on the
+    `SignalFrame` when it's read or in `GridOptions`.
+
     The time zone matters: the same model day reads different hours of data.
     Pick one and compare it with what the model would get if the plant's
     clock were UTC:

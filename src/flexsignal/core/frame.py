@@ -19,9 +19,13 @@ import numpy as np
 import pandas as pd
 import tzlocal
 
-from flexsignal.core.exceptions import NaiveTimestampWarning, SignalDataError
+from flexsignal.core.exceptions import (
+    NaiveTimestampWarning,
+    SignalDataError,
+    SignalWarning,
+)
 from flexsignal.core.flags import ALL_BITS, FLAG_DTYPE, Flag, flag_names
-from flexsignal.core.meta import StreamMeta
+from flexsignal.core.meta import StreamMeta, TimestampMark
 
 INDEX_NAME = "time"
 """Name given to every SignalFrame's time index."""
@@ -129,8 +133,37 @@ def _has_offset(stamp: Any) -> bool:
     return getattr(stamp, "tzinfo", None) is not None
 
 
+def _warn_if_day_or_month_first(raw: Any, parsed: pd.DatetimeIndex, what: str) -> None:
+    """Warn when text timestamps read month first could have been day first.
+
+    pandas guesses the format from the first timestamp and, for ``03/04/2025``,
+    takes the month first. If no day in the data is above 12, nothing shows
+    which was meant.
+    """
+    texts = [x.strip() for x in raw if isinstance(x, str) and x.strip()]
+    if not texts:
+        return
+    guessed = pd.tseries.api.guess_datetime_format(texts[0])
+    if not guessed or not guessed.startswith("%m"):
+        return
+    known = parsed[~parsed.isna()]
+    if len(known) and int(known.day.max()) <= 12:
+        warnings.warn(
+            f"{what} were read month first ({texts[0]!r} as {known[0]:%d %B %Y}), "
+            "but no day in them is above 12, so they could be day first. Pass "
+            "time_format= (e.g. '%d/%m/%Y %H:%M') to say which.",
+            SignalWarning,
+            stacklevel=_caller_stacklevel(),
+        )
+
+
 def _parse_timestamps(
-    raw: Any, *, what: str, advice: str = "", iso: bool = False
+    raw: Any,
+    *,
+    what: str,
+    advice: str = "",
+    iso: bool = False,
+    time_format: str | None = None,
 ) -> pd.DatetimeIndex:
     """Parse timestamps, accepting UTC offsets that change (e.g. across DST).
 
@@ -143,6 +176,10 @@ def _parse_timestamps(
         what: What they are, for error messages, e.g. ``"time column 'ts'"``.
         advice: Extra advice appended to a parse error.
         iso: Parse as ISO 8601 (each timestamp may differ in precision).
+        time_format: A format for :func:`pandas.to_datetime`, such as
+            ``"%d/%m/%Y %H:%M"``, ``"ISO8601"`` or ``"mixed"``; it overrides
+            ``iso``. Without one the format is inferred from the first
+            timestamp, with a warning if it could be day or month first.
 
     Returns:
         The timestamps.
@@ -153,7 +190,21 @@ def _parse_timestamps(
     """
     if isinstance(raw, pd.DatetimeIndex):
         return raw
-    kwargs: dict[str, Any] = {"format": "ISO8601"} if iso else {}
+    if time_format is not None:
+        kwargs: dict[str, Any] = {"format": time_format}
+    else:
+        kwargs = {"format": "ISO8601"} if iso else {}
+    if time_format is not None:
+        advice = f" They don't match time_format={time_format!r}." + advice
+    parsed = _to_index(raw, what=what, advice=advice, kwargs=kwargs)
+    if not kwargs:
+        _warn_if_day_or_month_first(raw, parsed, what)
+    return parsed
+
+
+def _to_index(
+    raw: Any, *, what: str, advice: str, kwargs: dict[str, Any]
+) -> pd.DatetimeIndex:
     try:
         # pandas warns before failing on text it can't infer a format for;
         # the error below says it better.
@@ -194,6 +245,7 @@ def _with_time_index(
     timezone: str | None,
     time_column: str | None,
     iso: bool = False,
+    time_format: str | None = None,
 ) -> pd.DataFrame:
     """Return ``df`` indexed by its timestamps, made tz-aware UTC.
 
@@ -209,7 +261,10 @@ def _with_time_index(
                 field=time_column,
             )
         index = _parse_timestamps(
-            df[time_column], what=f"time column {time_column!r}", iso=iso
+            df[time_column],
+            what=f"time column {time_column!r}",
+            iso=iso,
+            time_format=time_format,
         )
         df = df.drop(columns=time_column)
     else:
@@ -217,6 +272,7 @@ def _with_time_index(
             df.index,
             what="the index",
             iso=iso,
+            time_format=time_format,
             advice=(
                 " If the timestamps are in a column instead, pass time_column= to "
                 "name it."
@@ -363,6 +419,8 @@ class SignalFrame:
         meta: Mapping[str, StreamMeta | Mapping[str, Any]] | None = None,
         timezone: str | None = None,
         time_column: str | None = None,
+        timestamp: TimestampMark | None = None,
+        time_format: str | None = None,
     ) -> SignalFrame:
         """Build a SignalFrame from a plain DataFrame.
 
@@ -376,6 +434,15 @@ class SignalFrame:
                 with a :class:`NaiveTimestampWarning`. Ignored if the index is
                 already tz-aware.
             time_column: Column to use as the time index instead of the index.
+            timestamp: What every stream's timestamps mark, ``"end"`` or
+                ``"start"`` of the period each value describes; a shortcut for
+                ``meta={name: {"timestamp": ...}}``. Unset, a stream is taken as
+                ``"end"`` (see :class:`StreamMeta`).
+            time_format: How text timestamps are written, as a
+                :func:`pandas.to_datetime` format such as ``"%d/%m/%Y %H:%M"``
+                (or ``"ISO8601"``, ``"mixed"``). Without one it is inferred from
+                the first timestamp, with a warning when it could be day or
+                month first.
 
         Returns:
             A new SignalFrame. NaN values are flagged ``MISSING``.
@@ -388,7 +455,9 @@ class SignalFrame:
             raise SignalDataError(
                 f"expected a pandas DataFrame, got {type(df).__name__}."
             )
-        df = _with_time_index(df, timezone=timezone, time_column=time_column)
+        df = _with_time_index(
+            df, timezone=timezone, time_column=time_column, time_format=time_format
+        )
 
         merged: dict[str, dict[str, Any]] = {}
         for name, item in (meta or {}).items():
@@ -397,6 +466,9 @@ class SignalFrame:
             )
         for name, unit in (units or {}).items():
             merged.setdefault(name, {})["units"] = unit
+        if timestamp is not None:
+            for name in df.columns:
+                merged.setdefault(name, {})["timestamp"] = timestamp
         return cls(df, meta=merged)
 
     def evolve(

@@ -81,13 +81,15 @@ def _read_input(spec_input: InputModel, base_dir: Path) -> SignalFrame:
     path = Path(spec_input.path)
     path = path if path.is_absolute() else base_dir / path
     if isinstance(spec_input, ParquetInput):
-        return read_parquet(path)
+        return read_parquet(path, timestamp=spec_input.timestamp)
     if isinstance(spec_input, CsvInput):
         return read_csv(
             path,
             time_column=spec_input.time_column,
             timezone=spec_input.timezone,
             units=spec_input.units or None,
+            timestamp=spec_input.timestamp,
+            time_format=spec_input.time_format,
         )
     raise AssertionError(spec_input)  # pragma: no cover
 

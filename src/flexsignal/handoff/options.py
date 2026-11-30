@@ -8,11 +8,13 @@ study config and a script describe the same thing in the same words.
 from __future__ import annotations
 
 import zoneinfo
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal
 
 import pandas as pd
 from pydantic import Field, field_validator, model_validator
 
+from flexsignal.core.meta import TimestampMark
 from flexsignal.core.times import check_timestamp
 from flexsignal.spec.models import StrictModel
 
@@ -31,30 +33,26 @@ Reduce = Literal["mean", "last", "first", "min", "max", "median"]
 class GridResample(StrictModel):
     """How the samples in one model time step combine.
 
-    A time step at ``t`` with length ``dt`` takes the samples of one interval and
-    combines them with ``agg``:
-
-    - ``forward`` (the default): ``[t, t + dt)``, the interval starting at ``t``.
-      This is what flex-pse means by a time step: its time points are interval
-      starts, and it costs a rate as ``rate[t] * dt``. A sample stamped ``s``
-      stands for the interval starting at ``s``.
-    - ``backward``: ``(t - dt, t]``, the interval ending at ``t``, for a value that
-      sums up what happened up to ``t``. A sample stamped ``s`` stands for the
-      interval ending at ``s``.
-
-    With ``agg="sum"`` and data coarser than the steps (hourly kWh on 15-minute
-    steps), each sample's amount is split evenly over the steps its interval
+    Which samples a step takes is set by ``timestamp`` in :class:`GridOptions`. With
+    ``agg="sum"`` and data coarser than the steps (hourly kWh on 15-minute
+    steps), each sample's amount is split evenly over the steps its period
     covers. That needs the data's spacing to be a whole number of steps.
     """
 
     agg: Agg = Field("mean", description="How the samples in one step combine.")
-    window: Literal["forward", "backward"] = Field(
-        "forward",
-        description=(
-            "forward: a step takes [t, t + dt); backward: (t - dt, t], the interval "
-            "ending at it."
-        ),
-    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_window(cls, data: Any) -> Any:
+        if isinstance(data, Mapping) and "window" in data:
+            raise ValueError(
+                "resample.window was replaced by timestamp, as flex-orchestrator "
+                "names it: timestamp='start' for window='forward'. window='backward' "
+                "has no equivalent, since timestamp='end' places each sample one step "
+                "earlier; set timestamp='end' for data stamped at the end of its "
+                "period"
+            )
+        return data
 
 
 class GridOptions(StrictModel):
@@ -72,6 +70,16 @@ class GridOptions(StrictModel):
             "The facility's time zone, e.g. America/Los_Angeles. The model runs on "
             "that site's wall clock, so UTC data is converted to it before it is "
             "lined up with the model's (naive) time steps."
+        ),
+    )
+    timestamp: TimestampMark | None = Field(
+        None,
+        description=(
+            "What a sample's timestamp marks: the end or the start of the period its "
+            "value describes. flex-pse stamps a step by its start, so with end the "
+            "step stamped t takes the samples stamped in (t, t + dt], and with start "
+            "those in [t, t + dt). It applies to reduce too. Default: each stream's "
+            "StreamMeta.timestamp, else end."
         ),
     )
     resample: GridResample | None = Field(

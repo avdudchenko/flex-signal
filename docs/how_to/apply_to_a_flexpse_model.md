@@ -89,6 +89,10 @@ price the model holds as a mutable Param can change: `fsp.apply_values(model, {"
 
 ## Variations
 
+- **Data stamped at the start of each period** (Green Button exports, day-ahead prices by hour start):
+  `SignalFrame.from_frame(df, timestamp="start")`, or `GridOptions(timestamp="start")` for every column. The default,
+  `end`, fits meters and historians, which stamp the period that just ended
+  ([What a timestamp marks](../explanation/flexpse_integration.md#what-a-timestamp-marks)).
 - **Hourly energy onto 15-minute steps:** `GridOptions(resample={"agg": "sum"})` splits each hour's amount over its
   four steps.
 - **Last year's data for this year's model:** `GridOptions(offset="-365D")`, or `data_years={2026: 2025}` to keep

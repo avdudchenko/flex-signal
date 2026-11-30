@@ -19,14 +19,36 @@ step, and it charges a rate as `rate[t] × dt`. flex-signal keeps data in UTC. S
    never guessed.
 2. Shift by `offset` (`"-365D"`: last year's data for this horizon) or by `data_years` (`{2030: 2025}`: the same
    calendar dates in 2025).
-3. Resample onto the model's steps. A step `[t, t+dt)` takes the samples inside it (`window="forward"`, the
-   default) and combines them with `agg` (mean by default). `window="backward"` takes `(t-dt, t]`, for values that sum
-   up what happened *up to* `t`. With `agg="sum"`, data coarser than the steps, such as hourly kWh on 15-minute steps,
-   is split evenly over the steps it covers.
+3. Resample onto the model's steps. Which samples a step takes depends on what the data's timestamps mark, set by
+   `timestamp` (see below). The step's samples combine with `agg` (mean by default). With `agg="sum"`, data coarser
+   than the steps, such as hourly kWh on 15-minute steps, is split evenly over the steps its periods cover.
 4. Fill steps left empty with the `gaps` rule: `interpolate` (in time, never past the ends), `ffill`, `zero`, or
    `error`. `limit` caps how many steps in a row are filled.
 
 Or, with `reduce`, the horizon's data becomes one number (its mean, last value, maximum, ...).
+
+### What a timestamp marks
+
+flex-pse stamps a step by its start: the step stamped 17:00 runs from 17:00 to 18:00, and a rate at it is the
+average over that hour. Measured data is usually stamped the other way. A meter, SCADA system or historian stamps an
+average over the period that just ended, and an instantaneous reading at 17:00 is the level at the *end* of the
+16:00 step. Used as is, every value lands one step late against the tariff. flex-pse's
+[time alignment](https://flex-pse.github.io/flex-pse/explanation/time_alignment.html) page explains the convention.
+
+`timestamp` says which kind of data it is, with flex-orchestrator's names:
+
+| `timestamp`       | A sample stamped `s` describes | The step stamped `t` takes | Fits                                                |
+|-------------------|--------------------------------|----------------------------|-----------------------------------------------------|
+| `end` (default)   | the period ending at `s`       | samples in `(t, t+dt]`     | meters, SCADA, historians, hour-ending prices        |
+| `start`           | the period starting at `s`     | samples in `[t, t+dt)`     | Green Button data, day-ahead prices by hour start, flex-pse results |
+
+The mark belongs to the data, so it is kept per stream, as the `timestamp` of its
+{class}`~flexsignal.core.StreamMeta`. Set it when the data comes in (`SignalFrame.from_frame(df, timestamp="start")`,
+or `read_csv(..., timestamp="start")`); it is saved with the frame in Parquet. `to_grid` uses each stream's mark, and
+`GridOptions(timestamp=...)` overrides it for every stream. A stream without one is taken as `end`. The
+{class}`~flexsignal.steps.select.Resample` step reads the same mark, so end-stamped data stays end-stamped after resampling.
+
+`reduce` follows the mark too: with `end`, the horizon's data is the samples stamped in `(start, end]`.
 
 On days when daylight saving starts, the skipped local hour has no samples and is filled by the gap rule; when it
 ends, the repeated hour's samples average into one step.

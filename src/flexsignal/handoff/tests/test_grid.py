@@ -22,7 +22,11 @@ GRID = pd.date_range("2025-07-08", periods=8, freq="15min")  # 00:00 to 01:45
 
 
 def ops():
-    """Hourly demand 0, 1, 2, ... (m^3/hr) and a unitless count, as stored."""
+    """Hourly demand 0, 1, 2, ... (m^3/hr) and a unitless count, as stored.
+
+    Each value is stamped at the start of its hour, so the tests here read it
+    with ``timestamp: start``; the ``end`` default has its own tests.
+    """
     frame = pd.DataFrame(
         {"demand": np.arange(72.0), "count": np.arange(72.0) * 10}, HOURS
     )
@@ -30,6 +34,7 @@ def ops():
 
 
 def demand(grid=GRID, **options):
+    options.setdefault("timestamp", "start")
     return to_grid(ops(), grid, GridOptions(**options), columns=["demand"])
 
 
@@ -69,7 +74,9 @@ def test_hourly_data_fills_every_step():
 
 @pytest.mark.unit
 def test_a_column_without_a_unit_is_a_plain_list():
-    found = to_grid(ops(), GRID, {"gaps": "ffill"}, columns=["count"])
+    found = to_grid(
+        ops(), GRID, {"timestamp": "start", "gaps": "ffill"}, columns=["count"]
+    )
     assert found.values["count"] == [240.0] * 4 + [250.0] * 4
     assert found.to_overrides() == {"count": [240.0] * 4 + [250.0] * 4}
 
@@ -84,7 +91,7 @@ def test_the_facility_time_zone():
 def test_daylight_saving_days():
     stamps = pd.date_range("2025-03-08", "2025-11-04", freq="h", tz="UTC")
     data = pd.DataFrame({"v": np.arange(len(stamps), dtype=float)}, stamps)
-    zone = {"timezone": "America/Los_Angeles"}
+    zone = {"timezone": "America/Los_Angeles", "timestamp": "start"}
     spring = pd.date_range("2025-03-09", periods=24, freq="h")
     found = to_grid(data, spring, zone)
     values = found.values["v"]
@@ -106,32 +113,49 @@ def test_resample_aggregates_onto_a_coarser_step():
 
 
 @pytest.mark.unit
-def test_a_backward_step_takes_the_interval_ending_at_it():
+def test_end_stamps_are_the_default():
+    assert GridOptions().timestamp is None
+    assert to_grid(ops(), GRID, columns=["demand"]).timestamp == {"demand": "end"}
+
+
+@pytest.mark.unit
+def test_an_end_stamped_sample_belongs_to_the_step_before_it():
     grid = pd.date_range("2025-07-08", periods=2, freq="4h")
-    backward = {"agg": "mean", "window": "backward"}
-    found = demand(grid, resample=backward)
-    # 00:00 takes 21:00 to 00:00 (21, 22, 23, 24); forward took 24 to 27.
-    assert found.values["demand"] == [22.5, 26.5]
+    found = demand(grid, timestamp="end")
+    # The 00:00 step (00:00 to 04:00) takes the samples stamped 01:00 to
+    # 04:00 (25, 26, 27, 28): each ends a period inside the step.
+    assert found.values["demand"] == [26.5, 30.5]
+    assert found.timestamp == {"demand": "end"}
     assert found.window == {
-        "start": "2025-07-07 20:00:00",
-        "end": "2025-07-08 04:00:00",
+        "start": "2025-07-08 00:00:00",
+        "end": "2025-07-08 08:00:00",
     }
-    total = demand(grid, resample={**backward, "agg": "sum"})
-    assert total.values["demand"] == [90.0, 106.0]
+    total = demand(grid, timestamp="end", resample={"agg": "sum"})
+    assert total.values["demand"] == [106.0, 122.0]
+    # On steps as long as the data's, a sample lands one step back.
+    hourly = pd.date_range("2025-07-08", periods=3, freq="h")
+    assert demand(hourly, timestamp="end").values["demand"] == [25.0, 26.0, 27.0]
+
+
+@pytest.mark.unit
+def test_end_stamps_reduce_over_the_periods_ending_in_the_horizon():
+    # The horizon runs 00:00 to 02:00: the samples stamped 01:00 and 02:00.
+    assert demand(timestamp="end", reduce="first").values["demand"] == 25.0
+    assert demand(timestamp="end", reduce="mean").values["demand"] == 25.5
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("window", "expected"),
+    ("timestamp", "expected"),
     [
         # The sample at 00:00 (24) covers 00:00 to 01:00: a quarter on each step.
-        ("forward", [6.0] * 4 + [6.25] * 4),
+        ("start", [6.0] * 4 + [6.25] * 4),
         # The sample at 01:00 (25) covers 00:00 to 01:00, ending at it.
-        ("backward", [6.0] + [6.25] * 4 + [6.5] * 3),
+        ("end", [6.25] * 4 + [6.5] * 4),
     ],
 )
-def test_a_sum_of_coarser_data_is_split_over_the_steps(window, expected):
-    found = demand(resample={"agg": "sum", "window": window})
+def test_a_sum_of_coarser_data_is_split_over_the_steps(timestamp, expected):
+    found = demand(timestamp=timestamp, resample={"agg": "sum"})
     assert found.values["demand"] == expected
     assert found.filled == {"demand": 0}
 
@@ -215,7 +239,8 @@ def test_data_years_read_another_years_dates():
         ({"reduce": "last", "gaps": "zero"}, "don't apply"),
         ({"limit": 0}, "greater than or equal to 1"),
         ({"gaps": "guess"}, "Input should be"),
-        ({"resample": {"window": "sideways"}}, "Input should be"),
+        ({"timestamp": "middle"}, "Input should be"),
+        ({"resample": {"window": "forward"}}, "replaced by timestamp"),
     ],
 )
 def test_invalid_options(fields, message):
@@ -244,7 +269,7 @@ def test_data_window_is_the_horizon_plus_a_margin_in_utc():
 def test_a_signal_frame_brings_units_and_reports_estimated_steps():
     frame, units = ops()
     frame.loc["2025-07-08 01:00", "demand"] = np.nan  # a gap...
-    sf = fs.SignalFrame.from_frame(frame, units=units)
+    sf = fs.SignalFrame.from_frame(frame, units=units, timestamp="start")
     filled = fs.impute.Interpolate("demand", max_gap="3h").transform(sf, {})
     found = to_grid(filled, GRID, columns=["demand"])
     assert found.units == {"demand": "m^3/hr"}
@@ -256,9 +281,28 @@ def test_a_signal_frame_brings_units_and_reports_estimated_steps():
 
 
 @pytest.mark.unit
+def test_a_signal_frame_brings_each_streams_timestamp_mark():
+    frame, units = ops()
+    hourly = pd.date_range("2025-07-08", periods=2, freq="h")
+    sf = fs.SignalFrame.from_frame(
+        frame,
+        meta={"demand": {"units": "m^3/hr", "timestamp": "start"}, "count": {}},
+    )
+    found = to_grid(sf, hourly)
+    assert found.timestamp == {"demand": "start", "count": "end"}
+    assert found.values["demand"] == [24.0, 25.0]  # stamped by each hour's start
+    assert found.values["count"] == [250.0, 260.0]  # stamped by each hour's end
+    # The options' timestamp overrides every stream's.
+    found = to_grid(sf, hourly, {"timestamp": "end"})
+    assert found.values["demand"] == [25.0, 26.0]
+
+
+@pytest.mark.unit
 def test_inputs_are_checked():
     with pytest.raises(SignalConfigError, match="unknown column"):
         to_grid(ops(), GRID, columns=["nope"])
+    with pytest.raises(ValidationError, match="replaced by timestamp"):
+        to_grid(ops(), GRID, {"resample": {"agg": "mean", "window": "backward"}})
     with pytest.raises(SignalConfigError, match="naive local time"):
         to_grid(ops(), GRID.tz_localize("UTC"))
     with pytest.raises(SignalConfigError, match="expected a SignalFrame"):

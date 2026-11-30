@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.24.0"
+__generated_with = "0.25.2"
 app = marimo.App(width="medium")
 
 
@@ -564,7 +564,6 @@ def _(ArimaRegressor, DAY, clean, fs, handoff, pd):
         X_test,
         arima_pred,
         fit,
-        holdout_reg,
         holdout_scores,
         y_test,
         yesterday,
@@ -928,8 +927,8 @@ def _(mo):
 
 @app.cell
 def _(
-    STEP,
     SPEC,
+    STEP,
     TARIFF,
     clean,
     eeco_costs,
@@ -960,7 +959,15 @@ def _(
         if _key.split("_")[:2] == ["electric", eeco_costs.EXPORT]
     )
     peak = import_price >= import_price.max() - 1e-12
-    return FEED_PATH, export_price, forecast, grid, import_price, measured, peak
+    return (
+        FEED_PATH,
+        export_price,
+        forecast,
+        grid,
+        import_price,
+        measured,
+        peak,
+    )
 
 
 @app.cell
@@ -1241,7 +1248,17 @@ def _(
 
 
 @app.cell
-def _(DT_H, LEVEL_MAX, LEVEL_MIN, TANK_INIT, TANK_MAX, cases, measured, mo, np):
+def _(
+    DT_H,
+    LEVEL_MAX,
+    LEVEL_MIN,
+    TANK_INIT,
+    TANK_MAX,
+    cases,
+    measured,
+    mo,
+    np,
+):
     # The forecast plan, run on the day that actually happened: the delivery is
     # as planned, so the tank absorbs the forecast's error.
     _actual_in = np.array(measured.values["feed"])
@@ -1324,13 +1341,13 @@ def _(
     clean,
     cleaner_scores,
     comparison,
+    feed_forecast,
     fit,
     flag_table,
     forecast,
     forecast_plan_fits,
     forecast_plan_level,
     forecast_skill,
-    feed_forecast,
     fs,
     history_end,
     holdout_scores,

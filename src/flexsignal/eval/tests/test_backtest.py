@@ -60,11 +60,11 @@ def test_folds_are_blocked_and_end_with_the_data():
         every="1D",
     )
     issues = sorted(result.scores["issue_time"].unique())
-    # The data's last hourly bin starts at 23:00 on the 19th.
+    # The data's last hourly bin ends at midnight on the 19th (end-stamped).
     assert issues == [
-        pd.Timestamp("2025-01-17T11:00Z"),
-        pd.Timestamp("2025-01-18T11:00Z"),
-        pd.Timestamp("2025-01-19T11:00Z"),
+        pd.Timestamp("2025-01-17T12:00Z"),
+        pd.Timestamp("2025-01-18T12:00Z"),
+        pd.Timestamp("2025-01-19T12:00Z"),
     ]
     leads = result.forecasts.groupby("fold")["lead"].agg(["min", "max"])
     assert (leads["min"] == pd.Timedelta("1h")).all()

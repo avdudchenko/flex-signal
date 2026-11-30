@@ -89,7 +89,8 @@ def test_upsampled_steps_are_counted_as_resampled_not_estimated():
 def test_strict_overrides_need_a_path_for_every_column():
     t = pd.date_range("2025-01-01", periods=4, freq="h", tz="UTC")
     data = pd.DataFrame({"feed": [1.0] * 4, "biogas": [2.0] * 4}, index=t)
-    values = to_grid(data, pd.date_range("2025-01-01", periods=4, freq="h"))
+    grid = pd.date_range("2025-01-01", periods=4, freq="h")
+    values = to_grid(data, grid, GridOptions(timestamp="start"))
     assert set(values.to_overrides({"feed": "plant.feed.flow"})) == {
         "plant.feed.flow",
         "biogas",

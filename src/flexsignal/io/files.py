@@ -23,6 +23,7 @@ import pyarrow.parquet as pq
 
 from flexsignal.core.exceptions import SignalDataError
 from flexsignal.core.frame import FLAGS_SUFFIX, SignalFrame, _with_time_index
+from flexsignal.core.meta import TimestampMark
 
 METADATA_KEY = b"flexsignal"
 """Arrow schema-metadata key holding flex-signal's stream metadata and provenance."""
@@ -57,14 +58,22 @@ def _to_signal_frame(
     meta: Mapping[str, Any],
     history: Any = (),
     iso: bool = False,
+    time_format: str | None = None,
+    timestamp: TimestampMark | None = None,
 ) -> SignalFrame:
     """Build one SignalFrame from a flat table of values and ``__flags`` columns.
 
     The time index is set (and made UTC) first, then values and flags are split
     and passed to a single SignalFrame, which sorts them together.
     """
-    df = _with_time_index(df, timezone=timezone, time_column=time_column, iso=iso)
+    df = _with_time_index(
+        df, timezone=timezone, time_column=time_column, iso=iso, time_format=time_format
+    )
     values, flags = _split_flags(df)
+    if timestamp is not None:
+        meta = {name: dict(meta.get(name) or {}) for name in values.columns}
+        for item in meta.values():
+            item["timestamp"] = timestamp
     return SignalFrame(values, flags, meta, history)
 
 
@@ -102,6 +111,8 @@ def read_parquet(
     units: Mapping[str, str] | None = None,
     timezone: str | None = None,
     time_column: str | None = None,
+    timestamp: TimestampMark | None = None,
+    time_format: str | None = None,
 ) -> SignalFrame:
     """Read a SignalFrame from Parquet.
 
@@ -112,6 +123,12 @@ def read_parquet(
             tools). If not given, naive timestamps are taken as this machine's
             local time, with a warning.
         time_column: Column holding the timestamps, if they aren't the index.
+        timestamp: What every stream's timestamps mark, ``"end"`` or ``"start"``
+            of the period each value describes. It overrides what the file
+            stores. Unset, a stream without one is taken as ``"end"``.
+        time_format: How text timestamps are written, as a
+            :func:`pandas.to_datetime` format such as ``"%d/%m/%Y %H:%M"``.
+            Only text timestamps need one.
 
     Returns:
         The SignalFrame.
@@ -128,7 +145,12 @@ def read_parquet(
     df = table.to_pandas()
     if raw is None:
         return _to_signal_frame(
-            df, time_column=time_column, timezone=timezone, meta=_units_meta(units)
+            df,
+            time_column=time_column,
+            timezone=timezone,
+            meta=_units_meta(units),
+            time_format=time_format,
+            timestamp=timestamp,
         )
     info: dict[str, Any] = json.loads(raw)
     version = info.get("format_version")
@@ -152,6 +174,8 @@ def read_parquet(
         timezone=timezone,
         meta=meta,
         history=info.get("history", ()),
+        time_format=time_format,
+        timestamp=timestamp,
     )
 
 
@@ -193,6 +217,8 @@ def read_csv(
     time_column: str = CSV_TIME_COLUMN,
     timezone: str | None = None,
     units: Mapping[str, str] | None = None,
+    timestamp: TimestampMark | None = None,
+    time_format: str | None = None,
 ) -> SignalFrame:
     """Read a SignalFrame from CSV.
 
@@ -204,6 +230,12 @@ def read_csv(
         timezone: Time zone of timestamps written without an offset. If not
             given, they are taken as this machine's local time, with a warning.
         units: Units per stream.
+        timestamp: What every stream's timestamps mark, ``"end"`` or ``"start"``
+            of the period each value describes. Unset, a stream is taken as
+            ``"end"``.
+        time_format: How text timestamps are written, as a
+            :func:`pandas.to_datetime` format such as ``"%d/%m/%Y %H:%M"``.
+            Default: ISO 8601 (what :func:`write_csv` writes).
 
     Returns:
         The SignalFrame.
@@ -230,4 +262,6 @@ def read_csv(
         timezone=timezone,
         meta=_units_meta(units),
         iso=True,
+        time_format=time_format,
+        timestamp=timestamp,
     )

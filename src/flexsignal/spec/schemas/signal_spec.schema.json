@@ -503,6 +503,36 @@
           "title": "Time Column",
           "type": "string"
         },
+        "time_format": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the timestamps are written, as a pandas.to_datetime format such as %d/%m/%Y %H:%M. If omitted, they must be ISO 8601.",
+          "title": "Time Format"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "enum": [
+                "end",
+                "start"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What every stream's timestamps mark: end (the end of the period each value describes, as meters and historians stamp it) or start (as flex-pse stamps its time steps). If omitted, a stream is taken as end.",
+          "title": "Timestamp"
+        },
         "timezone": {
           "anyOf": [
             {
@@ -1571,6 +1601,23 @@
           "description": "Path to the file, relative to the spec file.",
           "title": "Path",
           "type": "string"
+        },
+        "timestamp": {
+          "anyOf": [
+            {
+              "enum": [
+                "end",
+                "start"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What every stream's timestamps mark: end (the end of the period each value describes, as meters and historians stamp it) or start (as flex-pse stamps its time steps). If omitted, a stream is taken as end.",
+          "title": "Timestamp"
         }
       },
       "required": [
@@ -2268,7 +2315,7 @@
     },
     "Resample": {
       "additionalProperties": false,
-      "description": "Aggregate every stream into fixed time bins.\n\nBins are left-closed and labelled by their start, and anchored at multiples of\n``freq`` from the Unix epoch. A bin's flags are the OR of its samples' flags,\nplus ``RESAMPLED`` when it has a value. A bin with no samples at all is\nflagged ``MISSING``.",
+      "description": "Aggregate every stream into fixed time bins.\n\nA bin's samples depend on what each stream's timestamps mark\n(:attr:`~flexsignal.core.StreamMeta.timestamp`). A stream stamped at the end\nof each period (``end``, the default for measured data) takes the samples in\n``(t - freq, t]`` into the bin labelled ``t``, its end, so its stamps still\nmark ends. A stream stamped at the start (``start``) takes ``[t, t + freq)``\ninto the bin labelled ``t``, its start. Bins are anchored at multiples of\n``freq`` from the Unix epoch. A bin's flags are the OR of its samples'\nflags, plus ``RESAMPLED`` when it has a value. A bin with no samples at all\nis flagged ``MISSING``.",
       "properties": {
         "agg": {
           "default": "mean",

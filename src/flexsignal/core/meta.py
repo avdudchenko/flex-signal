@@ -2,7 +2,22 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
+TimestampMark = Literal["end", "start"]
+"""What a sample's timestamp marks: the end or the start of the period it describes.
+
+``end`` fits measured data: an instantaneous reading, or an average over the
+period just ended (meters, SCADA, historians, hour-ending prices). ``start``
+fits data stamped like flex-pse's time steps: Green Button interval data, a
+day-ahead price for the hour that starts at its stamp, or a stored flex-pse
+result. The names are flex-orchestrator's ``timestamp`` field.
+"""
+
+DEFAULT_TIMESTAMP: TimestampMark = "end"
+"""The mark a stream without one is taken to have, as flex-orchestrator defaults."""
 
 
 class StreamMeta(BaseModel):
@@ -28,6 +43,14 @@ class StreamMeta(BaseModel):
         description="Where the stream came from: a file path or an external reference.",
     )
     description: str | None = Field(None, description="Free-text description.")
+    timestamp: TimestampMark | None = Field(
+        None,
+        description=(
+            "What each timestamp marks: the end of the period its value describes "
+            "(measured data) or its start (data stamped like flex-pse's time "
+            "steps). Resampling and to_grid use it; None means end."
+        ),
+    )
     issue_time: str | None = Field(
         None,
         description=(

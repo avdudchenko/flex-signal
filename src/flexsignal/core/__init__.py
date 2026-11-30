@@ -34,7 +34,7 @@ from flexsignal.core.frame import (
     SignalFrame,
     local_timezone,
 )
-from flexsignal.core.meta import StreamMeta
+from flexsignal.core.meta import DEFAULT_TIMESTAMP, StreamMeta, TimestampMark
 from flexsignal.core.registry import (
     STEP_ENTRY_POINT_GROUP,
     find_step,
@@ -52,6 +52,7 @@ __all__ = [
     "FLAG_DESCRIPTIONS",
     "FLAG_DTYPE",
     "INDEX_NAME",
+    "DEFAULT_TIMESTAMP",
     "QUALITY_FLAGS",
     "STEP_ENTRY_POINT_GROUP",
     "Flag",
@@ -63,6 +64,7 @@ __all__ = [
     "SignalFrame",
     "SignalWarning",
     "StreamMeta",
+    "TimestampMark",
     "check_condition",
     "check_formula",
     "evaluate_condition",

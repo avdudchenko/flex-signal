@@ -177,9 +177,13 @@ def test_joined_rows_are_not_samples():
     assert aligned.has_flag(Flag.RESAMPLED)["meter"].all()
     assert aligned.has_flag(Flag.RESAMPLED)["flow"].sum() == 1
 
+    # End-stamped (the default): the bin labelled 01:00 takes (00:00, 01:00].
+    # Flow's 00:00 sample ends the hour before, so there is a 00:00 bin too, in
+    # which the meter has only a joined row and no sample.
     hourly = run(fs.select.Resample(freq="1h"))
-    assert hourly.values["meter"].item() == pytest.approx(55.0)
-    assert hourly.flags["meter"].item() == int(Flag.RESAMPLED)
+    assert hourly.values["meter"].iloc[-1] == pytest.approx(55.0)
+    assert hourly.flags["meter"].iloc[-1] == int(Flag.RESAMPLED)
+    assert hourly.flags["meter"].iloc[0] == int(Flag.MISSING)
 
     filled = run(fs.impute.Interpolate("meter", max_gap="15min"))
     assert not filled.has_flag(Flag.IMPUTED_SHORT)["meter"].any()

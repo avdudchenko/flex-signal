@@ -10,6 +10,13 @@ turns timeseries data into one value per time point:
 3. it is resampled onto the model's time steps and its gaps filled;
 4. or, with ``reduce``, the horizon's data becomes one number.
 
+flex-pse stamps a step by its start: the step stamped 17:00 runs 17:00 to
+18:00. ``timestamp`` says what the data's stamps mark. With ``end`` (the
+default, for measured data) the step stamped ``t`` takes the samples stamped in
+``(t, t + dt]``; with ``start``, those in ``[t, t + dt)``. Each stream's
+``timestamp`` (:class:`~flexsignal.core.StreamMeta`) is used when ``timestamp`` isn't
+given.
+
 Only data inside :func:`~flexsignal.handoff.data_window` is used: the horizon,
 plus a day either side, so a gap at either end can be interpolated from the
 samples beyond it.
@@ -32,6 +39,7 @@ import pandas as pd
 from flexsignal.core.exceptions import SignalConfigError, SignalDataError
 from flexsignal.core.flags import Flag
 from flexsignal.core.frame import SignalFrame
+from flexsignal.core.meta import DEFAULT_TIMESTAMP, TimestampMark
 from flexsignal.handoff.options import GridOptions, GridResample
 
 __all__ = ["GridValues", "data_window", "to_grid", "values_hash"]
@@ -68,6 +76,8 @@ class GridValues:
         window: The data read, in the facility's time: ``{"start", "end"}``, or
             None for a model without a time axis.
         timezone: The facility's time zone.
+        timestamp: ``{column: "end" or "start"}``, what each column's stamps
+            were taken to mark.
     """
 
     values: dict[str, list[float] | float]
@@ -77,6 +87,7 @@ class GridValues:
     window: dict[str, str] | None = None
     timezone: str = "UTC"
     resampled: dict[str, int] = field(default_factory=dict)
+    timestamp: dict[str, TimestampMark] = field(default_factory=dict)
 
     def to_overrides(
         self, rename: Mapping[str, str] | None = None, *, strict: bool = False
@@ -148,10 +159,6 @@ def _utc(local: pd.Timestamp, zone: str) -> pd.Timestamp:
     return stamp.tz_convert("UTC")
 
 
-def _direction(options: GridOptions) -> str:
-    return (options.resample or GridResample()).window
-
-
 def _horizon(
     grid: pd.DatetimeIndex, options: GridOptions
 ) -> tuple[pd.Timestamp, pd.Timestamp, int, pd.Timedelta, pd.Timestamp, pd.Timestamp]:
@@ -195,10 +202,16 @@ def data_window(
 
 def _parts(
     data: Any,
-) -> tuple[pd.DataFrame, dict[str, str | None], pd.DataFrame | None]:
-    """Values, units and (if any) flags of a SignalFrame, DataFrame or (df, units)."""
+) -> tuple[
+    pd.DataFrame,
+    dict[str, str | None],
+    pd.DataFrame | None,
+    dict[str, TimestampMark | None],
+]:
+    """Values, units, flags (if any) and stamp marks of a SignalFrame or DataFrame."""
     if isinstance(data, SignalFrame):
-        return data.values, data.units, data.flags
+        marks = {c: m.timestamp for c, m in data.meta.items()}
+        return data.values, data.units, data.flags, marks
     if (
         isinstance(data, tuple)
         and len(data) == 2
@@ -218,8 +231,8 @@ def _parts(
     if frame.index.tz is None:
         # Naive timestamps follow the usual rule (local time, with a warning).
         sf = SignalFrame.from_frame(frame)
-        return sf.values, {c: units.get(c) for c in sf.columns}, None
-    return frame, {c: units.get(c) for c in frame.columns}, None
+        return sf.values, {c: units.get(c) for c in sf.columns}, None, {}
+    return frame, {c: units.get(c) for c in frame.columns}, None, {}
 
 
 def to_grid(
@@ -233,7 +246,9 @@ def to_grid(
 
     Args:
         data: A :class:`~flexsignal.core.SignalFrame`, a DataFrame with a
-            tz-aware index, or ``(DataFrame, units)``.
+            tz-aware index, or ``(DataFrame, units)``. A SignalFrame's streams
+            bring their ``timestamp`` mark; a DataFrame's are ``end`` unless
+            ``options`` sets ``timestamp``.
         grid: The model's time points as naive local times, e.g. from
             :func:`flexsignal.integrations.flexpse.time_grid`; None for a model
             without a time axis, which takes only ``reduce``.
@@ -256,14 +271,16 @@ def to_grid(
         >>> hours = pd.date_range("2025-07-08", periods=4, freq="h", tz="UTC")
         >>> data = pd.DataFrame({"flow": [1.0, 2.0, 3.0, 4.0]}, index=hours)
         >>> grid = pd.date_range("2025-07-08", periods=4, freq="30min")
-        >>> to_grid(data, grid).values["flow"]
+        >>> to_grid(data, grid, {"timestamp": "start"}).values["flow"]
         [1.0, 1.5, 2.0, 2.5]
+        >>> to_grid(data, grid).values["flow"]  # stamped at the end of each hour
+        [2.0, 2.5, 3.0, 3.5]
     """
     if options is None:
         options = GridOptions()
     elif isinstance(options, Mapping):
         options = GridOptions.model_validate(options)
-    frame, units, flags = _parts(data)
+    frame, units, flags, stored = _parts(data)
     if columns is not None:
         missing = [c for c in columns if c not in frame.columns]
         if missing:
@@ -291,6 +308,10 @@ def to_grid(
 
     unit_out = {c: (u.replace("**", "^") if u else None) for c, u in units.items()}
     unit_out = {c: unit_out.get(c) for c in frame.columns}
+    marks: dict[str, TimestampMark] = {
+        c: options.timestamp or stored.get(c) or DEFAULT_TIMESTAMP
+        for c in frame.columns
+    }
     if grid is None:
         if options.reduce is None:
             raise SignalConfigError(
@@ -298,8 +319,10 @@ def to_grid(
             )
         local = frame.index.tz_convert(options.timezone).tz_localize(None)
         frame = frame.set_axis(local)
-        values = {c: _reduce(frame[c], options, None, None) for c in frame.columns}
-        return GridValues(values, unit_out, timezone=options.timezone)
+        values = {
+            c: _reduce(frame[c], options, None, None, marks[c]) for c in frame.columns
+        }
+        return GridValues(values, unit_out, timezone=options.timezone, timestamp=marks)
 
     start, end, years, shift, first, last = _horizon(grid, options)
     local = frame.index.tz_convert(options.timezone).tz_localize(None) - shift
@@ -307,10 +330,7 @@ def to_grid(
     frame = frame.set_axis(index)
     if flags is not None:
         flags = flags.set_axis(index)
-    step = _step(grid)
-    # A backward step reads the interval ending at it, a step earlier.
-    lag = step if _direction(options) == "backward" else pd.Timedelta(0)
-    record = {"start": str(first - lag), "end": str(last - lag)}
+    record = {"start": str(first), "end": str(last)}
 
     values: dict[str, Any] = {}
     filled: dict[str, int] = {}
@@ -319,9 +339,9 @@ def to_grid(
     for column in frame.columns:
         series = frame[column]
         if options.reduce is not None:
-            values[column] = _reduce(series, options, start, end)
+            values[column] = _reduce(series, options, start, end, marks[column])
             continue
-        values[column], filled[column] = _series(series, options, grid)
+        values[column], filled[column] = _series(series, options, grid, marks[column])
         for counts, bits in ((estimated, _ESTIMATED), (resampled, _RESAMPLED)):
             if flags is None:
                 counts[column] = 0
@@ -333,6 +353,7 @@ def to_grid(
                 pd.Series(marked.astype(float), index=series.index, name=column),
                 options,
                 grid,
+                marks[column],
             )
     return GridValues(
         values,
@@ -342,26 +363,28 @@ def to_grid(
         record,
         timezone=options.timezone,
         resampled=resampled,
+        timestamp=marks,
     )
 
 
-def _bins(series: pd.Series, options: GridOptions, grid: pd.DatetimeIndex):
-    step = _step(grid)
-    backward = _direction(options) == "backward"
-    # forward: [t, t + dt) labelled t; backward: (t - dt, t] labelled t.
-    side = "right" if backward else "left"
-    return series.resample(step, origin=grid[0], closed=side, label=side)
+def _bins(series: pd.Series, grid: pd.DatetimeIndex, mark: TimestampMark):
+    # Each bin is labelled by its step's start, as flex-pse stamps a step:
+    # end-stamped samples (t, t + dt], start-stamped ones [t, t + dt).
+    closed = "right" if mark == "end" else "left"
+    return series.resample(_step(grid), origin=grid[0], closed=closed, label="left")
 
 
 def _series(
-    series: pd.Series, options: GridOptions, grid: pd.DatetimeIndex
+    series: pd.Series,
+    options: GridOptions,
+    grid: pd.DatetimeIndex,
+    mark: TimestampMark,
 ) -> tuple[list[float], int]:
     step = _step(grid)
     agg = (options.resample or GridResample()).agg
-    backward = _direction(options) == "backward"
     if agg == "sum":
-        series = _split(series, step, backward)
-    bins = _bins(series, options, grid)
+        series = _split(series, step, mark)
+    bins = _bins(series, grid, mark)
     binned = bins.sum(min_count=1) if agg == "sum" else getattr(bins, agg)()
     # The bins share the grid's origin and step, so the union stays regular.
     extended = binned.reindex(binned.index.union(grid))
@@ -389,22 +412,25 @@ def _series(
 
 
 def _count_estimated(
-    marked: pd.Series, options: GridOptions, grid: pd.DatetimeIndex
+    marked: pd.Series,
+    options: GridOptions,
+    grid: pd.DatetimeIndex,
+    mark: TimestampMark,
 ) -> int:
     """Time steps whose bin holds at least one filled or corrected sample."""
     agg = (options.resample or GridResample()).agg
     if agg == "sum":
-        marked = _split(marked, _step(grid), _direction(options) == "backward")
-    hit = _bins(marked, options, grid).max()
+        marked = _split(marked, _step(grid), mark)
+    hit = _bins(marked, grid, mark).max()
     return int((hit.reindex(grid).fillna(0.0) > 0).sum())
 
 
-def _split(series: pd.Series, step: pd.Timedelta, backward: bool) -> pd.Series:
+def _split(series: pd.Series, step: pd.Timedelta, mark: TimestampMark) -> pd.Series:
     """Spread amounts coarser than ``step`` evenly over the steps they cover.
 
-    A sample stands for the interval that starts at it (forward) or ends at it
-    (backward); its amount is split into one equal part per step of that
-    interval, so a sum over any steps keeps the total.
+    A sample stands for the period that ends at its stamp (``timestamp: end``)
+    or starts at it (``start``); its amount is split into one equal part per
+    step of that period, so a sum over any steps keeps the total.
     """
     clean = series.dropna()
     if len(clean) < 2:
@@ -419,7 +445,7 @@ def _split(series: pd.Series, step: pd.Timedelta, backward: bool) -> pd.Series:
             "amounts can only be split over a whole number of steps.",
             field=str(series.name),
         )
-    sign = -1 if backward else 1
+    sign = -1 if mark == "end" else 1
     pieces = [
         pd.Series(clean.to_numpy() / parts, clean.index + sign * k * step)
         for k in range(int(parts))
@@ -427,9 +453,18 @@ def _split(series: pd.Series, step: pd.Timedelta, backward: bool) -> pd.Series:
     return pd.concat(pieces).sort_index().rename(series.name)
 
 
-def _reduce(series: pd.Series, options: GridOptions, start: Any, end: Any) -> float:
+def _reduce(
+    series: pd.Series,
+    options: GridOptions,
+    start: Any,
+    end: Any,
+    mark: TimestampMark,
+) -> float:
     if start is not None:
-        series = series[(series.index >= start) & (series.index < end)]
+        if mark == "end":
+            series = series[(series.index > start) & (series.index <= end)]
+        else:
+            series = series[(series.index >= start) & (series.index < end)]
     series = series.dropna()
     if series.empty:
         raise SignalDataError(

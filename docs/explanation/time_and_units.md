@@ -43,6 +43,34 @@ Timestamps written *in a spec*, such as a `window` step's `start`, are different
 UTC, so a spec means the same thing on every machine. For the same reason a spec timestamp must be fixed:
 `"now"`, `"today"`, `"yesterday"`, `"tomorrow"` and `"NaT"` are refused.
 
+### How text timestamps are read
+
+`read_csv` expects ISO 8601 (`2025-01-15T09:00:00Z`, or with an offset), which is what `write_csv` writes. For any
+other layout, give the format with `time_format=`, a {func}`pandas.to_datetime` format:
+
+```python
+from pathlib import Path
+
+Path("export.csv").write_text("timestamp,flow\n03.04.2025 14:00,1.0\n03.04.2025 15:00,2.0\n")
+sf = fs.io.read_csv("export.csv", timezone="Europe/Berlin", time_format="%d.%m.%Y %H:%M")
+sf.index[0]   # Timestamp('2025-04-03 12:00:00+0000', tz='UTC'): 3 April, 14:00 in Berlin
+```
+
+`SignalFrame.from_frame` infers the format from the first timestamp when it isn't given. Text such as
+`03/04/2025` is then read month first (4 March). When no day in the data is above 12, nothing in it says whether
+it was meant day first, so flex-signal warns (`SignalWarning`) and asks for `time_format=`. A spec's `csv` input
+takes `time_format` too.
+
+### What a timestamp marks
+
+A timestamp can mark the end of the period its value describes (a historian's hourly average stamped 17:00 covers
+16:00 to 17:00) or its start (a day-ahead price stamped 16:00 covers 16:00 to 17:00). Each stream carries which, in
+the `timestamp` of its {class}`~flexsignal.core.StreamMeta`: `"end"` or `"start"`, set with
+`timestamp=` on `from_frame`, `read_csv`, `read_parquet` and a spec's `csv` and `parquet` inputs. A stream without
+one is taken as `"end"`, as measured data almost always is. `resample` bins by it and
+{func}`~flexsignal.handoff.to_grid` lines data up with flex-pse's time steps by it
+([What a timestamp marks](flexpse_integration.md#what-a-timestamp-marks)).
+
 Local, naive time appears in only one place: the flex-pse boundary. flex-pse models run on the facility's local
 wall clock, and the conversion happens there.
 
@@ -51,7 +79,8 @@ wall clock, and the conversion happens there.
 Durations in specs are pandas offset strings: `"5min"`, `"2h"`, `"1D"`. A missing duration (`"NaT"`) is refused. Steps that need a regular grid (`shift`,
 and later the flex-pse adapter) check for one, and tell you to run `align` or `resample` first if the data isn't on
 one. Grids from `align` and `resample` are anchored at multiples of the step from the Unix epoch, so the same data
-always gives the same grid.
+always gives the same grid. `resample` labels each bin the way its stream is stamped: an end-stamped stream's bin
+`(t - freq, t]` is labelled `t`, and a start-stamped stream's bin `[t, t + freq)` is labelled `t`.
 
 Interpolation gap lengths are measured between the valid samples either side of a gap. On 5-minute data,
 `max_gap="15min"` fills up to two missing samples in a row.

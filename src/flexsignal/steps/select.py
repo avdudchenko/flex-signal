@@ -17,6 +17,7 @@ from flexsignal.core.conditions import Condition, evaluate_condition
 from flexsignal.core.exceptions import SignalConfigError, SignalDataError
 from flexsignal.core.flags import ALL_BITS, FLAG_DTYPE, Flag
 from flexsignal.core.frame import SignalFrame
+from flexsignal.core.meta import DEFAULT_TIMESTAMP
 from flexsignal.core.registry import register_step
 from flexsignal.core.units import convert
 from flexsignal.spec.models import (
@@ -210,10 +211,15 @@ class Align(StepSpec):
 class Resample(StepSpec):
     """Aggregate every stream into fixed time bins.
 
-    Bins are left-closed and labelled by their start, and anchored at multiples of
-    ``freq`` from the Unix epoch. A bin's flags are the OR of its samples' flags,
-    plus ``RESAMPLED`` when it has a value. A bin with no samples at all is
-    flagged ``MISSING``.
+    A bin's samples depend on what each stream's timestamps mark
+    (``timestamp`` in :class:`~flexsignal.core.StreamMeta`). A stream stamped at the end
+    of each period (``end``, the default for measured data) takes the samples in
+    ``(t - freq, t]`` into the bin labelled ``t``, its end, so its stamps still
+    mark ends. A stream stamped at the start (``start``) takes ``[t, t + freq)``
+    into the bin labelled ``t``, its start. Bins are anchored at multiples of
+    ``freq`` from the Unix epoch. A bin's flags are the OR of its samples'
+    flags, plus ``RESAMPLED`` when it has a value. A bin with no samples at all
+    is flagged ``MISSING``.
     """
 
     kind: Literal["resample"] = "resample"
@@ -227,11 +233,37 @@ class Resample(StepSpec):
 
     def transform(self, sf: SignalFrame, state: Mapping[str, Any]) -> SignalFrame:
         """Aggregate into bins (see the class docstring)."""
+        groups: dict[str, list[str]] = {}
+        for col in sf.columns:
+            mark = sf.meta[col].timestamp or DEFAULT_TIMESTAMP
+            groups.setdefault(mark, []).append(col)
+        groups = groups or {DEFAULT_TIMESTAMP: []}
+        parts = [
+            self._bin(sf.values[cols], sf.flags[cols], mark)
+            for mark, cols in groups.items()
+        ]
+        index = parts[0][0].index
+        for values, _ in parts[1:]:
+            index = index.union(values.index)
+        index = index.rename("time")
+        values = pd.concat([v.reindex(index) for v, _ in parts], axis=1)
+        # A bin one group has and another hasn't holds none of the other's samples.
+        flags = pd.concat(
+            [f.reindex(index, fill_value=int(Flag.MISSING)) for _, f in parts], axis=1
+        )
+        return sf.evolve(
+            values=values[sf.columns],
+            flags=flags[sf.columns].astype(FLAG_DTYPE),
+        )
+
+    def _bin(
+        self, values: pd.DataFrame, flags: pd.DataFrame, mark: str
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
         step = to_timedelta(self.freq)
-        values, flags = sf.values, sf.flags
+        side = "right" if mark == "end" else "left"
 
         def resampler(obj):
-            return obj.resample(step, origin="epoch", label="left", closed="left")
+            return obj.resample(step, origin="epoch", label=side, closed=side)
 
         method = getattr(resampler(values), self.agg)
         agg = method(min_count=1) if self.agg == "sum" else method()
@@ -253,13 +285,7 @@ class Resample(StepSpec):
         empty = samples.to_numpy() == 0
         combined[empty] = int(Flag.MISSING)
         combined = np.where(~has_value & (combined == 0), int(Flag.MISSING), combined)
-        index = agg.index.rename("time")
-        return sf.evolve(
-            values=agg.set_axis(index),
-            flags=pd.DataFrame(
-                combined.astype(FLAG_DTYPE), index=index, columns=sf.columns
-            ),
-        )
+        return agg, pd.DataFrame(combined, index=agg.index, columns=values.columns)
 
 
 @register_step

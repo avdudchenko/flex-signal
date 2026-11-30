@@ -40,13 +40,19 @@ from JSON specs, and hand the result to flex-pse models and flex-orchestrator st
 ### Data model
 
 - `SignalFrame`: values, a per-sample `uint16` quality-flag bitmask, per-stream `StreamMeta` (units, quantity
-  kind, source, forecast issue time) and provenance `history`. The index is tz-aware UTC, and frames are
+  kind, source, forecast issue time, and `timestamp`: whether each stamp marks the `end` or the `start` of the
+  period its value describes) and provenance `history`. The index is tz-aware UTC, and frames are
   immutable.
 - `Flag` bits: `MISSING`, `OUT_OF_RANGE`, `RATE_OF_CHANGE`, `OUTLIER`, `STUCK`, `MANUAL`, `EXCLUDED`, `CORRECTED`,
   `IMPUTED_SHORT`, `IMPUTED_MODEL`, `FORECAST`, `DERIVED`, `RESAMPLED`, `NO_SAMPLE`, `FILTERED`. Cleaning sets a
   value to NaN and a flag; it never deletes data. Rows a stream gets only from joining inputs are `NO_SAMPLE`.
 - Timestamps without a time zone are taken as the machine's local time, with a `NaiveTimestampWarning`;
   `timezone=` sets it. Timestamps written in a spec mean UTC.
+- `time_format=` on `from_frame`, `read_csv`, `read_parquet` and a spec's `csv` input reads timestamps in any
+  `pandas.to_datetime` format, such as `%d/%m/%Y %H:%M`. Without it, `read_csv` expects ISO 8601 and `from_frame`
+  infers the format, warning (`SignalWarning`) when text read month first could be day first.
+- `timestamp=` (`"end"` or `"start"`) on the same functions and inputs sets every stream's `StreamMeta.timestamp`.
+  A stream without one is taken as `end`, as measured data is stamped.
 - The `SignalError` hierarchy (`SignalConfigError`, `SignalDataError`, `SignalBackendError`), with dotted `field`
   paths, surviving pickling.
 - Parquet I/O that keeps flags, units and provenance in the Arrow metadata, and CSV with exact float round trips.
@@ -54,7 +60,8 @@ from JSON specs, and hand the result to flex-pse models and flex-orchestrator st
 
 ### Steps
 
-- **select:** `align`, `resample`, `window`, `mask`, `rename`, `combine`, `shift`, `convert_units`, and `scale`
+- **select:** `align`, `resample` (bins each stream by its `timestamp` mark: `(t - freq, t]` labelled `t` for
+  `end`, `[t, t + freq)` labelled `t` for `start`), `window`, `mask`, `rename`, `combine`, `shift`, `convert_units`, and `scale`
   (multiply by a constant and set new units, e.g. through a density). `combine(how="sum")` is missing wherever an
   input is missing, unless `missing_as_zero=True`.
 - **clean:** `range`, `rate_of_change` (with `reset_after`, so a bad first value or a genuine fast step doesn't
@@ -101,8 +108,10 @@ from JSON specs, and hand the result to flex-pse models and flex-orchestrator st
   forecasters swapped in for comparison and skill against a baseline.
 - `flexsignal.eval`: `benchmark_imputers` (hidden gaps of given lengths, scored by RMSE, MAE, bias and coverage),
   and `metrics` (RMSE, MAE, MAPE).
-- `flexsignal.handoff`: `to_grid` (one value per model time step, with a facility time zone, interval rules and
-  gap rules; `GridValues.resampled` counts steps resting on resampled or upsampled samples, and
+- `flexsignal.handoff`: `to_grid` (one value per model time step, with a facility time zone, gap rules, and
+  flex-orchestrator's `timestamp` convention: the step stamped `t` takes the samples stamped in `(t, t + dt]` for
+  `end`, the default, and `[t, t + dt)` for `start`, from `GridOptions.timestamp` or else each stream's
+  `StreamMeta.timestamp`; `GridValues.resampled` counts steps resting on resampled or upsampled samples, and
   `to_overrides(strict=True)` requires a model path for every column), `data_window`, `fit_data` (with a
   `start`/`end` window, a `rename` to the regressor's names, and a `timezone` for the model's wall clock) and
   `split_holdout` for surrogate fits, and `grids_of` / `scope_of` /
