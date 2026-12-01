@@ -29,7 +29,6 @@ def _():
     import pyomo.environ as pyo
     from flexops import build_model
     from flexops.costing import load_tariff, price_series
-    from flexops.surrogates import ArimaSurrogate
     from flexparameterize.regression.arima import ArimaRegressor
 
     import flexsignal as fs
@@ -39,7 +38,6 @@ def _():
 
     return (
         ArimaRegressor,
-        ArimaSurrogate,
         Path,
         build_model,
         copy,
@@ -618,7 +616,7 @@ def _(ArimaRegressor, DAY, ORDER, STEP, fit, mo, pd):
         fit.X, fit.y, input_units=fit.input_units, output_units=fit.output_units
     )
     surrogate = reg.to_surrogate_spec(history_length="1D")
-    _history = surrogate.data["history"]
+    _history = surrogate.config["history"]
     _kept = len(_history["eta_values"]) - max(ORDER[0] + ORDER[1], ORDER[2])
     history_start = pd.Timestamp(_history["start_date"])
     history_end = history_start + (_kept - 1) * pd.Timedelta(
@@ -806,7 +804,7 @@ def _(Path, clean, model_start, pd, surrogate, tempfile):
     BIOGAS_LHV, CHP_EFF = 6.0, 0.35  # kWh/m³, electrical efficiency
 
     SPEC = {
-        "schema_version": "0.1.1",
+        "schema_version": "0.2.0",
         "name": "biogas_site",
         "elements": [
             {
@@ -888,17 +886,16 @@ def _(Path, clean, model_start, pd, surrogate, tempfile):
                 "property_package": None,
                 "construction_options": {"max_import": {"value": 0.0, "units": "kW"}},
             },
+            # The fitted ARIMA surrogate replaces the Digestor's biogas relation.
+            {
+                "kind": "surrogate",
+                "unit": "site.digester",
+                "relation": "biogas_relation",
+                **surrogate.model_dump(mode="json"),
+            },
             # Minimizing the cost maximizes the export revenue.
             {"kind": "objective", "name": "objective"},
         ],
-    }
-    # The Digestor's biogas_relation becomes the ARIMA surrogate (see below).
-    SURROGATE_ELEMENT = {
-        "kind": "surrogate",
-        "unit": "site.digester",
-        "relation": "biogas_relation",
-        "surrogate_type": "arima",
-        "data": surrogate.data,
     }
     return (
         BIOGAS_LHV,
@@ -909,7 +906,6 @@ def _(Path, clean, model_start, pd, surrogate, tempfile):
         LEVEL_MIN,
         MEAN_FEED,
         SPEC,
-        SURROGATE_ELEMENT,
         TANK_INIT,
         TANK_MAX,
         TARIFF,
@@ -994,76 +990,31 @@ def _(export_price, forecast, grid, measured, mo, peak):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    Two things about flex-pse `main` need a workaround here, and each is
-    checked rather than assumed:
+    The surrogate goes in as a `surrogate` element of the spec: the fit's
+    `SurrogateSpec` (its `config`, with the history, and its `parameters`)
+    placed on the `Digestor`'s `biogas_relation`. `build_model` swaps the
+    relation for the fitted ARIMA block, so the model's gas comes from the
+    surrogate, starting from the history that ends just before the day.
 
-    - A `surrogate` element of type `arima` in the spec doesn't build yet
-      (the spec loader expects the flat coefficients of a multilinear
-      surrogate). So the model is built without it, and the surrogate is
-      swapped into the `Digestor` with `swap_relation`, which is what the
-      element would do.
-    - The `Tank` pins its step-0 volume but leaves step 0's inflow and
-      outflow out of its balance, so the optimizer can deliver feed at step
-      0 for free. The probe below solves the scheduled case without a
-      workaround and counts the feed digested beyond what came in. Only if
-      there is some does `solve_case` tie step 0's outflow to its inflow.
+    The digester's feed-rate bounds can't be written in a spec, so they are
+    set on the built model.
     """)
     return
 
 
 @app.cell
-def _(
-    ArimaSurrogate,
-    FEED_HI,
-    FEED_LO,
-    FEED_PATH,
-    SPEC,
-    SURROGATE_ELEMENT,
-    build_model,
-    copy,
-    fsp,
-    measured,
-    pyo,
-):
+def _(FEED_HI, FEED_LO, build_model, copy):
     def build(spec):
-        """Build the model, with the ARIMA surrogate as the digester's relation."""
-        model = build_model(copy.deepcopy(spec))
-        model.site.digester.swap_relation(
-            "biogas_relation", ArimaSurrogate(SURROGATE_ELEMENT["data"])
-        )
-        return model
+        """Build the model; the spec's surrogate element sets the digester's gas."""
+        return build_model(copy.deepcopy(spec))
 
     def free_delivery(model):
         """Let the tank deliver anything within the digester's feed-rate bounds."""
-        # Bounds can't be written in a flex-pse spec, so they are set on the model.
         for t in model.site.tank.flow_out:
             model.site.tank.flow_out[t].setlb(FEED_LO)
             model.site.tank.flow_out[t].setub(FEED_HI)
 
-    try:  # does the spec element build yet?
-        build_model(
-            copy.deepcopy({**SPEC, "elements": [*SPEC["elements"], SURROGATE_ELEMENT]})
-        )
-        surrogate_element_builds = True
-    except KeyError:
-        surrogate_element_builds = False
-
-    _probe = build(
-        fsp.apply_values(SPEC, measured.to_overrides(FEED_PATH, strict=True))
-    )
-    free_delivery(_probe)
-    pyo.SolverFactory("appsi_highs").solve(_probe)
-    _tank = _probe.site.tank
-    free_feed = 0.25 * sum(
-        pyo.value(_tank.flow_out[t] - _tank.flow_in[t]) for t in _tank.flow_out
-    )  # m³
-    TANK_STEP0_BUG = abs(free_feed) > 1e-6
-    {
-        "surrogate element builds": surrogate_element_builds,
-        "feed digested for free [m³]": round(free_feed, 3),
-        "tank step-0 workaround needed": TANK_STEP0_BUG,
-    }
-    return TANK_STEP0_BUG, build, free_delivery, surrogate_element_builds
+    return build, free_delivery
 
 
 @app.cell(hide_code=True)
@@ -1088,7 +1039,6 @@ def _(mo):
 def _(
     FEED_PATH,
     SPEC,
-    TANK_STEP0_BUG,
     build,
     export_price,
     forecast,
@@ -1110,10 +1060,6 @@ def _(
         tank = model.site.tank
         if schedule:
             free_delivery(model)
-            if TANK_STEP0_BUG:  # flex-pse main leaves step 0 out of the tank balance
-                model.t0_balance = pyo.Constraint(
-                    expr=tank.flow_out[0] == tank.flow_in[0]
-                )
         status = pyo.SolverFactory("appsi_highs").solve(model)
         assert str(status.solver.termination_condition) == "optimal", name
 
@@ -1366,7 +1312,6 @@ def _(
     outage_gas_share,
     peak,
     reg,
-    surrogate_element_builds,
 ):
     # The tutorial's claims, checked.
     # The data: the meter reads ~15 m³/h high; the slow pool keeps gas flowing.
@@ -1398,8 +1343,6 @@ def _(
     assert forecast_skill > 0.2
     assert forecast.estimated["feed"] == 96 and measured.resampled["feed"] > 0
     assert int(peak.sum()) == 20  # 16:00-21:00 at 15 minutes
-    # The workaround for the surrogate element is still needed (drop it when not).
-    assert not surrogate_element_builds
     # The cases.
     base, sched, sched_fc = cases
     _surrogate_day = reg.model.predict(
