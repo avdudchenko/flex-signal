@@ -173,3 +173,49 @@ def test_condition_evaluation():
     assert info.value.field == "keep_when"
     with pytest.raises(SignalConfigError, match="'@'"):
         evaluate_condition(values, "a > @limit")
+
+
+@pytest.mark.unit
+def test_time_format_says_how_text_timestamps_are_written():
+    df = pd.DataFrame(
+        {"t": ["03/04/2025 14:00", "03/04/2025 15:00"], "flow": [1.0, 2.0]}
+    )
+    day_first = SignalFrame.from_frame(
+        df, time_column="t", timezone="UTC", time_format="%d/%m/%Y %H:%M"
+    )
+    assert day_first.index[0] == pd.Timestamp("2025-04-03 14:00", tz="UTC")
+    with pytest.raises(SignalDataError, match="don't match time_format"):
+        SignalFrame.from_frame(
+            df, time_column="t", timezone="UTC", time_format="%Y-%m-%d"
+        )
+
+
+@pytest.mark.unit
+def test_month_first_text_that_could_be_day_first_warns():
+    from flexsignal.core import SignalWarning
+
+    df = pd.DataFrame({"t": ["03/04/2025 14:00", "03/05/2025 14:00"], "x": [1, 2]})
+    with pytest.warns(SignalWarning, match="could be day first"):
+        sf = SignalFrame.from_frame(df, time_column="t", timezone="UTC")
+    assert sf.index[0] == pd.Timestamp("2025-03-04 14:00", tz="UTC")
+    # A day above 12 settles it, and ISO text is never ambiguous.
+    clear = pd.DataFrame({"t": ["03/04/2025", "03/25/2025"], "x": [1, 2]})
+    iso = pd.DataFrame({"t": ["2025-03-04", "2025-04-03"], "x": [1, 2]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SignalWarning)
+        SignalFrame.from_frame(clear, time_column="t", timezone="UTC")
+        SignalFrame.from_frame(iso, time_column="t", timezone="UTC")
+
+
+@pytest.mark.unit
+def test_timestamp_sets_every_streams_mark():
+    df = pd.DataFrame(
+        {"a": [1.0, 2.0], "b": [3.0, 4.0]},
+        index=pd.date_range("2025-01-01", periods=2, freq="h", tz="UTC"),
+    )
+    sf = SignalFrame.from_frame(df, units={"a": "kW"}, timestamp="start")
+    assert {c: m.timestamp for c, m in sf.meta.items()} == {"a": "start", "b": "start"}
+    assert sf.meta["a"].units == "kW"
+    assert SignalFrame.from_frame(df).meta["a"].timestamp is None
+    with pytest.raises(Exception, match="Input should be"):
+        StreamMeta(timestamp="middle")

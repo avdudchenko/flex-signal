@@ -6,11 +6,13 @@ import flexsignal as fs
 from flexsignal.core import Flag, SignalConfigError, SignalDataError, flag_names
 
 
-def _sf(data, start="2025-01-01", freq="15min", units=None):
+def _sf(data, start="2025-01-01", freq="15min", units=None, timestamp=None):
     index = pd.date_range(
         start, periods=len(next(iter(data.values()))), freq=freq, tz="UTC"
     )
-    return fs.SignalFrame.from_frame(pd.DataFrame(data, index=index), units=units)
+    return fs.SignalFrame.from_frame(
+        pd.DataFrame(data, index=index), units=units, timestamp=timestamp
+    )
 
 
 def _run(step, sf):
@@ -80,7 +82,9 @@ def test_align_inner_and_outer_spans():
 
 @pytest.mark.unit
 def test_resample_aggregates_and_ors_flags():
-    sf = _sf({"x": [1.0, np.nan, 3.0, 5.0, np.nan, np.nan, 7.0, 9.0]})
+    sf = _sf(
+        {"x": [1.0, np.nan, 3.0, 5.0, np.nan, np.nan, 7.0, 9.0]}, timestamp="start"
+    )
     out = _run(fs.select.Resample(freq="30min"), sf)
     assert out.values["x"].tolist()[:2] == [1.0, 4.0]
     assert np.isnan(out.values["x"].iloc[2])
@@ -89,6 +93,25 @@ def test_resample_aggregates_and_ors_flags():
     assert flag_names(int(out.flags["x"].iloc[2])) == ["MISSING"]
     strict = _run(fs.select.Resample(freq="30min", min_count=2), sf)
     assert np.isnan(strict.values["x"].iloc[0])
+
+
+@pytest.mark.unit
+def test_resample_bins_by_what_each_streams_timestamps_mark():
+    index = pd.date_range("2025-01-01 00:15", periods=4, freq="15min", tz="UTC")
+    data = pd.DataFrame({"end": [1.0, 2.0, 3.0, 4.0], "start": [1.0, 2.0, 3.0, 4.0]})
+    sf = fs.SignalFrame.from_frame(
+        data.set_axis(index), meta={"start": {"timestamp": "start"}}
+    )
+    out = _run(fs.select.Resample(freq="30min"), sf)
+    # end (the default): (00:00, 00:30] is labelled 00:30, its end.
+    # start: [00:00, 00:30) is labelled 00:00, its start.
+    assert list(out.index.strftime("%H:%M")) == ["00:00", "00:30", "01:00"]
+    assert out.values["end"].tolist()[1:] == [1.5, 3.5]
+    assert out.values["start"].tolist()[:2] == [1.0, 2.5]
+    assert np.isnan(out.values["end"].iloc[0])
+    assert flag_names(int(out.flags["end"].iloc[0])) == ["MISSING"]
+    assert out.meta["start"].timestamp == "start"
+    assert out.meta["end"].timestamp is None
 
 
 @pytest.mark.unit
@@ -140,6 +163,33 @@ def test_combine_coalesce_and_mean():
     mixed = _sf({"a": [1.0], "b": [2.0]}, units={"a": "bar", "b": "kPa"})
     with pytest.raises(SignalConfigError, match="different units"):
         _run(fs.select.Combine(output="c", streams=["a", "b"]), mixed)
+
+
+@pytest.mark.unit
+def test_combine_sum_is_missing_unless_missing_counts_as_zero():
+    sf = _sf(
+        {"a": [1.0, np.nan, 3.0, np.nan], "b": [10.0, 20.0, np.nan, np.nan]},
+        units={"a": "m^3/hr", "b": "m^3/hr"},
+    )
+    total = _run(fs.select.Combine(output="t", streams=["a", "b"], how="sum"), sf)
+    assert total.values["t"].iloc[0] == 11.0
+    assert total.values["t"].iloc[1:].isna().all()
+    assert all("MISSING" in flag_names(int(f)) for f in total.flags["t"].iloc[1:])
+
+    step = fs.select.Combine(
+        output="t", streams=["a", "b"], how="sum", missing_as_zero=True
+    )
+    zero = _run(step, sf)
+    assert zero.values["t"].tolist()[:3] == [11.0, 20.0, 3.0]
+    assert np.isnan(zero.values["t"].iloc[3])
+    # A value that exists is not flagged MISSING, though an input was.
+    assert flag_names(int(zero.flags["t"].iloc[1])) == ["DERIVED"]
+    assert "MISSING" in flag_names(int(zero.flags["t"].iloc[3]))
+
+    with pytest.raises(ValueError, match="only to how='sum'"):
+        fs.select.Combine(
+            output="t", streams=["a", "b"], how="mean", missing_as_zero=True
+        )
 
 
 @pytest.mark.unit

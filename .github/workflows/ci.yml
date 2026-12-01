@@ -1,12 +1,21 @@
 name: CI
 
 # Mirrors flex-pse v0.3.0's ci.yml (uv installs, one coverage run, wheel-based
-# standard install), minus the solver setup flex-signal does not need.
+# standard install). The test matrix installs every optional backend and the
+# latest flex-pse release (with HiGHS) from its git tag, and runs every tier; a
+# weekly job runs the same against flex-pse main.
 
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"  # Mondays: the full suite against flex-pse main
+
+env:
+  # The latest flex-pse release. flex-pse isn't on PyPI, so it is
+  # pinned by git tag here and in environment.yml; bump both together.
+  FLEXPSE_REF: "0.3.1"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -34,15 +43,19 @@ jobs:
       - run: black --check .
       - run: lint-imports
 
-  unit-tests:
-    name: unit-tests (${{ matrix.os }}, py${{ matrix.python-version }})
+  # Every tier, with every optional backend ([all]) and flex-pse installed, on
+  # every Python and OS. FLEXSIGNAL_FULL_TESTS=1 makes a skipped test fail, so
+  # nothing passes by being skipped for a missing library; only the modules in
+  # FLEXSIGNAL_ALLOW_MISSING may be absent (t0 has its own job; tutorial 12
+  # needs flex-pse main's ARIMA surrogate). The ubuntu py3.13 entry measures
+  # coverage and uploads it.
+  tests:
+    name: tests (${{ matrix.os }}, py${{ matrix.python-version }})
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # Full Python matrix on Linux; one representative version on
-        # macOS/Windows to confirm cross-OS behavior (same policy as flex-pse).
-        # The ubuntu/3.13 entry is the single coverage run.
         include:
           - { os: ubuntu-latest, python-version: "3.11" }
           - { os: ubuntu-latest, python-version: "3.12" }
@@ -50,6 +63,10 @@ jobs:
           - { os: ubuntu-latest, python-version: "3.14" }
           - { os: macos-latest, python-version: "3.13" }
           - { os: windows-latest, python-version: "3.13" }
+    env:
+      MPLBACKEND: Agg
+      FLEXSIGNAL_FULL_TESTS: "1"
+      FLEXSIGNAL_ALLOW_MISSING: "t0,flexparameterize.regression.arima"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -59,17 +76,17 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: pyproject.toml
-      - run: uv pip install --system -e ".[dev]"
-
-      - name: Tests (unit + component, no coverage)
+      # CPU torch keeps the install small (macOS wheels are CPU-only already).
+      - if: runner.os != 'macOS'
+        run: uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install --system -e ".[dev,tutorials,all]"
+      - run: uv pip install --system "flex-pse[parameterize,solvers] @ git+https://github.com/flex-pse/flex-pse.git@${{ env.FLEXPSE_REF }}"
+      - name: Tests (all tiers)
         if: ${{ !matrix.coverage }}
-        run: pytest -n auto -m "unit or component"
-
-      # All tiers combined, one run. Per-subpackage coverage floors are added
-      # once M1 code exists (set at actual - 2%, as flex-pse does).
+        run: pytest -n auto
       - name: Tests (all tiers, with coverage)
         if: ${{ matrix.coverage }}
-        run: pytest -n auto --cov=flexsignal --cov-report=xml --cov-report=term
+        run: pytest -n auto --cov=flexsignal --cov-report=xml --cov-report=term --cov-fail-under=90
       # The only Codecov upload; keep codecov.yml's after_n_builds in step.
       - if: ${{ matrix.coverage }}
         uses: codecov/codecov-action@v4
@@ -77,8 +94,11 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: unit
 
-  integration:
-    name: integration
+  # The core alone ([dev], no extras, no flex-pse): the package and its tests
+  # must work without any optional library, the adapter tests skipping cleanly.
+  core-only:
+    name: core only (no extras)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -89,20 +109,50 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: pyproject.toml
-      # The tutorials extra lets the integration tier run every marimo tutorial
-      # as a script (PLAN.md D12).
-      - run: uv pip install --system -e ".[dev,tutorials]"
-      # pytest exits 5 if no tests are collected; that is treated as success so
-      # this job never fails just for being empty. When M3 lands, this job also
-      # installs the latest flex-pse release from its git tag (PLAN.md D3).
-      - shell: bash
-        run: |
-          set +e
-          pytest -m integration
-          exit_code=$?
-          set -e
-          if [ "$exit_code" -eq 5 ]; then exit 0; fi
-          exit "$exit_code"
+      - run: uv pip install --system -e ".[dev]"
+      - run: pytest -n auto -m "unit or component"
+
+  # Weekly: the full suite against flex-pse main, to catch breakage before the
+  # next flex-pse release. Its ARIMA surrogate is there, so tutorial 12 runs too.
+  flexpse-main:
+    name: tests (flex-pse main)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg
+      FLEXSIGNAL_FULL_TESTS: "1"
+      FLEXSIGNAL_ALLOW_MISSING: "t0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install --system -e ".[dev,tutorials,all]"
+      - run: uv pip install --system "flex-pse[parameterize,solvers] @ git+https://github.com/flex-pse/flex-pse.git@main"
+      - run: pytest -n auto
+
+  t0:
+    # [t0] can't share an environment with [pypots] (huggingface-hub >=1 vs <1),
+    # so t0-alpha gets its own job, with [foundation] for comparison.
+    name: extras ([t0])
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+      - run: uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
+      - run: uv pip install --system -e ".[dev,foundation,t0]"
+      - run: pytest src/flexsignal/adapters/tests/test_foundation.py
+        env:
+          FLEXSIGNAL_FULL_TESTS: "1"
 
   build-wheel:
     name: build-wheel
@@ -151,6 +201,7 @@ jobs:
               "flexsignal", "flexsignal.core", "flexsignal.spec", "flexsignal.io",
               "flexsignal.backends", "flexsignal.steps", "flexsignal.pipeline",
               "flexsignal.eval", "flexsignal.api", "flexsignal.testing",
+              "flexsignal.handoff",
               "flexsignal.integrations",
               "flexsignal.integrations.flexpse", "flexsignal.integrations.acquirium",
           ]

@@ -63,3 +63,16 @@ def test_csv_naive_timestamps_and_bom(tmp_path, monkeypatch):
     assert sf.values["x"].tolist() == [1.5, 2.5]
     with pytest.raises(SignalDataError, match="no 'time'"):
         read_csv(path, time_column="time")
+
+
+@pytest.mark.unit
+def test_readers_take_a_timestamp_mark_and_a_time_format(tmp_path):
+    path = tmp_path / "day_first.csv"
+    path.write_text("timestamp,flow\n13/01/2025 00:00,1\n13/01/2025 01:00,2\n")
+    sf = read_csv(path, timezone="UTC", time_format="%d/%m/%Y %H:%M", timestamp="start")
+    assert sf.index[0] == pd.Timestamp("2025-01-13", tz="UTC")
+    assert sf.meta["flow"].timestamp == "start"
+    # The mark survives a Parquet round trip, and timestamp= overrides it.
+    stored = write_parquet(sf, tmp_path / "flow.parquet")
+    assert read_parquet(stored).meta["flow"].timestamp == "start"
+    assert read_parquet(stored, timestamp="end").meta["flow"].timestamp == "end"
