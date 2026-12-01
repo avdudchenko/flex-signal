@@ -521,7 +521,13 @@ class Combine(StepSpec):
         return self
 
     def transform(self, sf: SignalFrame, state: Mapping[str, Any]) -> SignalFrame:
-        """Combine (see the class docstring)."""
+        """Combine (see the class docstring).
+
+        The result's timestamps mark what its inputs' do (``timestamp`` in
+        :class:`~flexsignal.core.StreamMeta`). Inputs stamped differently, one at
+        the start of each period and one at the end, are refused: their samples
+        at the same time describe different periods.
+        """
         streams = list(self.streams)
         check_streams(sf, streams)
         if self.output in sf:
@@ -540,6 +546,17 @@ class Combine(StepSpec):
                 "convert them first, or set units to assert the result's units.",
                 field="units",
             )
+        marks = {s: sf.meta[s].timestamp or DEFAULT_TIMESTAMP for s in streams}
+        if len(set(marks.values())) > 1:
+            raise SignalConfigError(
+                f"the streams' timestamps mark different ends of their periods "
+                f"({marks}), so samples at the same time describe different "
+                "periods; load them with the same timestamp= (or set it in the "
+                "spec's inputs).",
+                field="streams",
+            )
+        stored = {sf.meta[s].timestamp for s in streams}
+        mark = stored.pop() if len(stored) == 1 else marks[streams[0]]
         block = sf.values[streams]
         block_flags = sf.flags[streams].to_numpy().astype("int64")
         if self.how == "coalesce":
@@ -568,7 +585,7 @@ class Combine(StepSpec):
         values, flags = sf.values, sf.flags
         values[self.output] = result
         flags[self.output] = out_flags.astype(FLAG_DTYPE)
-        meta = {**sf.meta, self.output: {"units": units}}
+        meta = {**sf.meta, self.output: {"units": units, "timestamp": mark}}
         return sf.evolve(values=values, flags=flags, meta=meta)
 
 

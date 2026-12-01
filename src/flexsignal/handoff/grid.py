@@ -13,7 +13,10 @@ turns timeseries data into one value per time point:
 flex-pse stamps a step by its start: the step stamped 17:00 runs 17:00 to
 18:00. ``timestamp`` says what the data's stamps mark. With ``end`` (the
 default, for measured data) the step stamped ``t`` takes the samples stamped in
-``(t, t + dt]``; with ``start``, those in ``[t, t + dt)``. Each stream's
+``(t, t + dt]``; with ``start``, those in ``[t, t + dt)``. End-stamped data
+coarser than the steps is first moved back by its spacing, to the start of its
+period, so it lands on the step its period starts, as start-stamped data does.
+Each stream's
 ``timestamp`` (:class:`~flexsignal.core.StreamMeta`) is used when ``timestamp`` isn't
 given.
 
@@ -374,6 +377,28 @@ def _bins(series: pd.Series, grid: pd.DatetimeIndex, mark: TimestampMark):
     return series.resample(_step(grid), origin=grid[0], closed=closed, label="left")
 
 
+def _to_period_starts(
+    series: pd.Series, step: pd.Timedelta, mark: TimestampMark
+) -> tuple[pd.Series, TimestampMark]:
+    """Restamp end-stamped data coarser than ``step`` at its periods' starts.
+
+    An end-stamped sample describes the period that ends at its stamp. Binned
+    as it is, data coarser than the model's steps would land on the last step
+    of its period, and the steps before it would take the previous period's
+    value. Moved back by its spacing, it lands on the step its period starts,
+    as start-stamped data does and as :func:`fit_data` labels it.
+    """
+    if mark != "end":
+        return series, mark
+    clean = series.dropna()
+    if len(clean) < 2:
+        return series, mark
+    spacing = pd.Series(clean.index).diff().median()
+    if spacing <= step:
+        return series, mark
+    return series.set_axis(series.index - spacing), "start"
+
+
 def _series(
     series: pd.Series,
     options: GridOptions,
@@ -384,6 +409,8 @@ def _series(
     agg = (options.resample or GridResample()).agg
     if agg == "sum":
         series = _split(series, step, mark)
+    else:
+        series, mark = _to_period_starts(series, step, mark)
     bins = _bins(series, grid, mark)
     binned = bins.sum(min_count=1) if agg == "sum" else getattr(bins, agg)()
     # The bins share the grid's origin and step, so the union stays regular.
@@ -421,6 +448,8 @@ def _count_estimated(
     agg = (options.resample or GridResample()).agg
     if agg == "sum":
         marked = _split(marked, _step(grid), mark)
+    else:
+        marked, mark = _to_period_starts(marked, _step(grid), mark)
     hit = _bins(marked, grid, mark).max()
     return int((hit.reindex(grid).fillna(0.0) > 0).sum())
 

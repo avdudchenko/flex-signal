@@ -73,7 +73,7 @@ def _(mo):
 
     | # | Tutorial | What you learn |
     |---|---|---|
-    | **1** | **A first look** (this one) | `SignalFrame`, units, quality flags, and the synthetic test data |
+    | **1** | **A first look** (this one) | `SignalFrame`, units, time zones and timestamps, quality flags, and the synthetic test data |
     | 2 | Cleaning one stream | Each cleaning step, how to tune it, and why order matters |
     | 3 | Pipelines and specs | Saving a cleaning recipe as JSON, fitting steps, provenance |
     | 4 | Several streams | Aligning sources, masking operating periods, conditional rules |
@@ -316,6 +316,84 @@ def _(fs, mo, pd, warnings):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ### Does a timestamp mark the start or the end of a measurement?
+
+    A value often describes a period, not an instant. A meter's 15-minute
+    average stamped 08:15 can mean either:
+
+    - **`"end"`**: the period that *ended* at 08:15 (08:00 to 08:15). This is
+      how meters, SCADA systems and historians almost always stamp data, so
+      it is the default.
+    - **`"start"`**: the period that *starts* at 08:15 (08:15 to 08:30). This
+      is how flex-pse stamps its time steps, and how Green Button interval
+      data and day-ahead prices are usually stamped.
+
+    Tell `from_frame` which with **`timestamp="end"`** or
+    **`timestamp="start"`**. It applies to every stream; to set it per
+    stream, use `meta={"flow": {"timestamp": "start"}}` instead. `read_csv`,
+    `read_parquet` and a spec's `csv` and `parquet` inputs take the same
+    option. Each stream keeps it in its metadata, `sf.meta[name].timestamp`
+    (`None` means `"end"`).
+
+    The values don't change, but every step that groups samples into periods
+    uses it: `resample` decides which bin a sample belongs to, and the
+    flex-pse handoff (`to_grid`, `fit_data`) decides which model time step a
+    value belongs to. Below, the same eight 15-minute readings (10 kW for one
+    hour, then 20 kW) are averaged to hourly, read both ways:
+    """)
+    return
+
+
+@app.cell
+def _(fs, mo, pd):
+    meter_export = pd.DataFrame(
+        {
+            # 15-minute averages, stamped at the end of each quarter hour.
+            "timestamp": pd.date_range(
+                "2025-01-06 08:15", periods=8, freq="15min", tz="UTC"
+            ),
+            "power": [10.0] * 4 + [20.0] * 4,
+        }
+    )
+    to_hourly = fs.Pipeline([fs.select.Resample(freq="1h")], name="hourly")
+
+    hourly = {}
+    for _mark in ("end", "start"):
+        _sf = fs.SignalFrame.from_frame(
+            meter_export,
+            time_column="timestamp",
+            units={"power": "kW"},
+            timestamp=_mark,
+        )
+        hourly[_mark] = to_hourly.fit(_sf).transform(_sf).values["power"]
+
+    # Display only (marimo): lay the two results out side by side.
+    mo.hstack(
+        [
+            mo.vstack([mo.md('**`timestamp="end"`** (correct here)'), hourly["end"]]),
+            mo.vstack([mo.md('**`timestamp="start"`** (wrong here)'), hourly["start"]]),
+        ],
+        justify="start",
+        gap=2,
+    )
+    return (hourly,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Read as `"end"`, the hour 08:00–09:00 is labelled 09:00 and averages
+    10 kW, as the meter measured. Read as `"start"`, the reading stamped
+    09:00 (which covers 08:45–09:00) lands in the 09:00–10:00 bin, so the
+    hours mix (17.5 kW) and a stray 10:00 bin appears. Check your source's
+    documentation once, and set `timestamp=` when it stamps the start.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## Quality flags
 
     Each flag is one bit, so a value can carry several at once. Cleaning steps
@@ -437,9 +515,12 @@ def _(COLORS, fault_kinds, faulty, mdates, pd, plt, style):
 
 
 @app.cell
-def _(case, caught, faulty, fs, own, sf):
+def _(case, caught, faulty, fs, hourly, own, sf):
     # These checks run when CI runs the tutorial as a script.
     assert case.signal().equals(sf)  # the shortcut builds the same frame
+    assert sf.meta["flow"].timestamp is None  # unset means "end"
+    assert hourly["end"].tolist() == [10.0, 20.0]
+    assert hourly["start"].tolist() == [10.0, 17.5, 20.0]
     assert [w.category for w in caught] == [fs.NaiveTimestampWarning]
     assert str(own.index[0]) == "2025-01-06 16:00:00+00:00"
     assert sf.flags.drop(columns="reference_flow").to_numpy().max() == 0

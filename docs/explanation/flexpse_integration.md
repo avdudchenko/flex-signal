@@ -48,6 +48,11 @@ or `read_csv(..., timestamp="start")`); it is saved with the frame in Parquet. `
 `GridOptions(timestamp=...)` overrides it for every stream. A stream without one is taken as `end`. The
 {class}`~flexsignal.steps.select.Resample` step reads the same mark, so end-stamped data stays end-stamped after resampling.
 
+The table's rule is for data as fine as the steps or finer. Data coarser than the steps, such as hourly averages on
+15-minute steps, is placed on the step its period starts, whatever its mark: an end-stamped hourly average stamped
+18:00 goes on the 17:00 step, and the gap rule fills 17:15 to 17:45. The same periods then give the same steps
+however they are stamped, and `fit_data` labels them the same way.
+
 `reduce` follows the mark too: with `end`, the horizon's data is the samples stamped in `(start, end]`.
 
 On days when daylight saving starts, the skipped local hour has no samples and is filled by the gap rule; when it

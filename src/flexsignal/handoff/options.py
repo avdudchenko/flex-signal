@@ -78,7 +78,9 @@ class GridOptions(StrictModel):
             "What a sample's timestamp marks: the end or the start of the period its "
             "value describes. flex-pse stamps a step by its start, so with end the "
             "step stamped t takes the samples stamped in (t, t + dt], and with start "
-            "those in [t, t + dt). It applies to reduce too. Default: each stream's "
+            "those in [t, t + dt). End-stamped data coarser than the steps is placed "
+            "on the step its period starts. It applies to reduce too. Default: each "
+            "stream's "
             "StreamMeta.timestamp, else end."
         ),
     )
