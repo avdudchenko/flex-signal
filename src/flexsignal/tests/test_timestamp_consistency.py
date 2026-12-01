@@ -76,6 +76,7 @@ STEPS = {
     "tukey": fs.clean.Tukey("x"),
     "window": fs.select.Window(last="2D"),
 }
+NEEDS_PINT = {"convert_units"}  # an optional extra, missing on the core-only CI job
 
 
 def _merge(*frames):
@@ -98,6 +99,8 @@ def _three_streams(mark):
 @pytest.mark.parametrize("mark", MARKS)
 @pytest.mark.parametrize("kind", sorted(STEPS))
 def test_every_step_keeps_each_streams_mark(kind, mark):
+    if kind in NEEDS_PINT:
+        pytest.importorskip("pint")
     out = _apply(_three_streams(mark), STEPS[kind])
     assert set(_marks(out).values()) == {mark}, _marks(out)
 
