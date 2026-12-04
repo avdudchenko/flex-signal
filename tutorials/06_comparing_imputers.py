@@ -201,7 +201,7 @@ def _(GAPS, mo):
 
 
 @app.cell
-def _(FILL_COLORS, candidates, clean, fs, gap_choice, np, pd, viz):
+def _(candidates, clean, draw_fills, fs, gap_choice, np, pd):
     # Hide the samples of one gap, centred on the start of the third pump stop.
     _pump = clean.values["pump_on"].to_numpy()
     _stop = np.flatnonzero(np.diff(_pump) < 0)[2] + 1
@@ -227,32 +227,45 @@ def _(FILL_COLORS, candidates, clean, fs, gap_choice, np, pd, viz):
         clean.index[max(_where[0] - _pad, 0)],
         clean.index[min(_where[-1] + _pad, len(clean) - 1)],
     )
-    _truth = clean.values["flow"][one_gap_hidden]
-    # The true flow first, then each fill drawn into the same axes.
-    _fig = clean.plot(
-        "flow",
-        window=_window,
-        label="true flow",
-        color=viz.COLORS["truth"],
-        title=f"One {gap_choice.value} gap, five fills",
-        figsize=(10, 3.4),
+    draw_fills(
+        one_gap_fills,
+        _masked,
+        one_gap_hidden,
+        _window,
+        f"One {gap_choice.value} gap, five fills",
     )
-    for _name, _out in one_gap_fills.items():
-        _error = np.sqrt(np.mean((_out.values["flow"][one_gap_hidden] - _truth) ** 2))
-        # Drawn with the masked data's flags, so each fill is a plain line in its
-        # method's colour, not the green dots every filled value gets.
-        _out.evolve(flags=_masked.flags).plot(
-            "flow",
-            ax=_fig.axes[0],
-            window=_window,
-            label=f"{_name} (rms error {_error:.1f})",
-            color=FILL_COLORS[_name],
-        )
-    # The data the imputers saw goes on top; its hidden values are "missing".
-    _masked.plot("flow", ax=_fig.axes[0], window=_window, label="observed")
-    _fig.axes[0].autoscale(axis="y")
-    _fig
     return one_gap_fills, one_gap_hidden
+
+
+@app.cell
+def _(FILL_COLORS, clean, np, viz):
+    def draw_fills(fills, masked, hidden, window, title):
+        """The true flow, each fill in its method's colour, and what they saw."""
+        truth = clean.values["flow"][hidden]
+        fig = clean.plot(
+            "flow",
+            window=window,
+            label="true flow",
+            color=viz.COLORS["truth"],
+            title=title,
+            figsize=(10, 3.4),
+        )
+        for name, out in fills.items():
+            error = np.sqrt(np.mean((out.values["flow"][hidden] - truth) ** 2))
+            # With the masked data's flags, a fill is a line in its method's
+            # colour, not the dots every filled value gets.
+            out.evolve(flags=masked.flags).plot(
+                "flow",
+                ax=fig.axes[0],
+                window=window,
+                label=f"{name} (rms error {error:.1f})",
+                color=FILL_COLORS[name],
+            )
+        # The data the imputers saw goes on top; its hidden values are "missing".
+        masked.plot("flow", ax=fig.axes[0], window=window, label="observed")
+        return fig
+
+    return (draw_fills,)
 
 
 @app.cell(hide_code=True)
@@ -374,37 +387,25 @@ def _(fill_runs, mo, worst_run):
 
 
 @app.cell
-def _(FILL_COLORS, clean, fill_gap_choice, fill_runs, fills, np, run_choice, viz):
+def _(
+    clean, draw_fills, fill_gap_choice, fill_masked, fill_runs, fills, pd, run_choice
+):
     _run = fill_runs[run_choice.value - 1]
     _pad = max(2 * len(_run), 24)
     _window = (
         clean.index[max(_run[0] - _pad, 0)],
         clean.index[min(_run[-1] + _pad, len(clean) - 1)],
     )
-    _truth = clean.values["flow"].to_numpy()[_run]
-    # One panel per imputer: its fill is the green dots, over the true flow (the
-    # pale line), and the RMS error is over this gap.
-    _fig, _axes = viz.new_figure(len(fills), 1, figsize=(10, 9), sharex=True)
-    for _ax, (_name, _out) in zip(_axes, fills.items(), strict=True):
-        _error = np.sqrt(np.mean((_out.values["flow"].to_numpy()[_run] - _truth) ** 2))
-        _out.plot(
-            "flow",
-            ax=_ax,
-            truth=clean,
-            window=_window,
-            label=_name,
-            color=FILL_COLORS[_name],
-            title=f"{_name}: rms error {_error:.1f} m³/h",
-        )
-    for _legend in list(_fig.legends):  # each panel's title names its imputer
-        _legend.remove()
-    _fig.suptitle(
+    # The same figure as for the one gap above; the error is over this gap.
+    _this_gap = pd.Series(False, index=clean.index)
+    _this_gap.iloc[_run] = True
+    draw_fills(
+        fills,
+        fill_masked,
+        _this_gap,
+        _window,
         f"Gap {run_choice.value} of {len(fill_runs)}, {fill_gap_choice.value} long",
-        x=0.01,
-        ha="left",
-        fontsize=10,
     )
-    _fig
 
 
 @app.cell(hide_code=True)

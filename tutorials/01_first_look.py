@@ -192,11 +192,10 @@ def _(mo):
     `sf.plot()` draws every stream, one panel each; `sf.plot("flow")` draws
     one. Values a cleaning step removed show as ticks along the bottom,
     filled values as green dots, and values that are missing as an orange
-    band (try `reference_flow`). Every flex-signal figure is a plain
-    matplotlib figure, and `ax=` draws into an axes you made, so you can
-    add your own layers: here we shade the periods when the pump was off.
-    `viz.new_figure` makes a figure with the same look, and
-    `viz.wall_clock` gives the times as the figures draw them.
+    band (try `reference_flow`). `shade=` shades the times a condition
+    holds, here when the pump was off. Every flex-signal figure is a plain
+    matplotlib figure, so you can add to it, and `ax=` draws into an axes
+    you made with `viz.new_figure`.
     """)
     return
 
@@ -212,22 +211,13 @@ def _(mo, sf):
 
 
 @app.cell
-def _(sf, stream_picker, viz):
-    # Your own layer first: shade the pump-off periods...
-    _fig, _ax = viz.new_figure(figsize=(9, 2.8))
-    _ax.fill_between(
-        viz.wall_clock(sf.index),
-        0,
-        1,
-        where=(sf.values["pump_on"] == 0).to_numpy(),
-        transform=_ax.get_xaxis_transform(),
-        color=viz.COLORS["excluded"],
-        step="mid",
-        label="pump off",
-    )
-    # ...then let the SignalFrame draw itself into the same axes.
+def _(sf, stream_picker):
     week_figure = sf.plot(
-        stream_picker.value, ax=_ax, title=f"One week of {stream_picker.value}"
+        stream_picker.value,
+        shade=sf.values["pump_on"] == 0,
+        shade_label="pump off",
+        title=f"One week of {stream_picker.value}",
+        figsize=(9, 2.8),
     )
     week_figure
     return (week_figure,)

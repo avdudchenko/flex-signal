@@ -238,8 +238,6 @@ def _(METHOD_COLORS, fs, last_day, np, shown, truth):
             label=f"{_kind.removeprefix('forecast_')}: rmse {errors[_kind]:.2f}",
             color=METHOD_COLORS[_kind],
         )
-    # Each call into the axes sets the y range to its own values; widen it to all.
-    _fig.axes[0].autoscale(axis="y")
     _fig
     return (errors,)
 

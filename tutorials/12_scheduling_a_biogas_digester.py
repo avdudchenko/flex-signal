@@ -680,17 +680,13 @@ def _(DAY, backtest_summary, clean, feed_forecast, pd, viz):
             f"Tomorrow's feed; backtest skill vs seasonal-naive {forecast_skill:+.2f}"
         ),
     )
-    _ax = forecast_figure.axes[0]
-    _ylim = _ax.get_ylim()
     clean.plot(
         "feed",
-        ax=_ax,
+        ax=forecast_figure.axes[0],
         window=(DAY, DAY + pd.Timedelta("1D")),
         label="what happened",
         color=viz.COLORS["truth"],
     )
-    # Drawing into an axes rescales it to the new line alone; keep both in view.
-    _ax.set_ylim(min(_ylim[0], _ax.get_ylim()[0]), max(_ylim[1], _ax.get_ylim()[1]))
     forecast_figure
     return forecast_figure, forecast_skill
 

@@ -443,37 +443,21 @@ def _(QUALITY_FLAGS, case, fs, pd, raw):
 def _(mo):
     mo.md(r"""
     `fs.run` returns the result and remembers its input, so it can draw what
-    each step did. Removed values are hollow markers at their value before
-    the step; the values `Interpolate` filled are solid, at their new value.
-    A step that changed nothing (here `Hampel`: `RateOfChange` already took
-    every spike) has no entry in the legend:
+    each step did, here over the fault-free data (`truth=`). Removed values
+    are hollow markers at their value before the step; the values
+    `Interpolate` filled are solid, at their new value, and the gaps too long
+    to fill stay open in the blue result. A step that changed nothing (here
+    `Hampel`: `RateOfChange` already took every spike) has no entry in the
+    legend:
     """)
     return
 
 
 @app.cell
-def _(final_run):
-    steps_figure = final_run.plot_steps()
+def _(case, final_run):
+    steps_figure = final_run.plot_steps(truth=case.clean)
     steps_figure
     return (steps_figure,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    The result itself, `final.plot("flow")`, against the fault-free data
-    underneath (`truth=`). A value that was removed and is still missing is a
-    tick along the bottom, a filled value a green dot, and a gap left as NaN
-    is shaded orange:
-    """)
-    return
-
-
-@app.cell
-def _(case, final):
-    final_figure = final.plot("flow", truth=case.clean, label="cleaned")
-    final_figure
-    return (final_figure,)
 
 
 @app.cell
@@ -504,7 +488,6 @@ def _(
     QUALITY_FLAGS,
     case,
     final,
-    final_figure,
     hampel_figure,
     hampel_score,
     hampel_sweep,
@@ -555,6 +538,7 @@ def _(
     # which found nothing left to remove, is not.
     _flagged = final.flag_counts()["flow"]["flags"]
     assert _legend(steps_figure) == [
+        "truth",
         "input",
         "result",
         f"1. range: {_flagged['OUT_OF_RANGE']} removed",
@@ -563,9 +547,6 @@ def _(
         f"5. interpolate: {_filled} filled",
     ]
     assert "OUTLIER" not in _flagged
-    _still_removed = int((final.has_flag(QUALITY_FLAGS)["flow"] & _left).sum())
-    assert f"removed ({_still_removed})" in _legend(final_figure)
-    assert f"filled ({_filled})" in _legend(final_figure)
     return
 
 

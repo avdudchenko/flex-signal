@@ -235,8 +235,6 @@ def _(clean, grid, handoff, viz, zone_choice):
         color=viz.COLORS["signal"],
         ylabel="pump flow [m³/h]",
     )
-    # Each call into the axes sets the y range to its own values; widen it to all.
-    _fig.axes[0].autoscale(axis="y")
     _fig
     return
 
@@ -312,8 +310,6 @@ def _(clean_hours, grid, raw_hours, true_hours, viz):
             color=_color,
             ylabel="pump flow [m³/h]",
         )
-    # Each call into the axes sets the y range to its own values; widen it to all.
-    _fig.axes[0].autoscale(axis="y")
     _fig
     return
 

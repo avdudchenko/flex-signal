@@ -47,8 +47,12 @@ def figure_settings() -> FigureSettings:
     return _settings
 
 
+_UNCHANGED: Any = object()
+"""The default of :func:`configure`'s ``directory``: leave it as it is."""
+
+
 def configure(
-    directory: str | Path | None = None,
+    directory: str | Path | None = _UNCHANGED,
     *,
     formats: str | Sequence[str] | None = None,
     dpi: int | None = None,
@@ -60,6 +64,8 @@ def configure(
 
     Args:
         directory: The figure directory; it is created when a figure is saved.
+            None goes back to the default (``$FLEXSIGNAL_FIGURE_DIR``, else
+            ``./figures``).
         formats: ``"png"``, ``"svg"``, ``"pdf"``, ... or several.
         dpi: Resolution of raster formats.
         autosave: Save every figure, even without ``save=``, under a name made
@@ -82,8 +88,8 @@ def configure(
     global _settings
     old = _settings
     changes: dict[str, Any] = {}
-    if directory is not None:
-        changes["directory"] = Path(directory)
+    if directory is not _UNCHANGED:
+        changes["directory"] = None if directory is None else Path(directory)
     if formats is not None:
         formats = (formats,) if isinstance(formats, str) else tuple(formats)
         if not formats:

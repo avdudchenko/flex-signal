@@ -249,9 +249,10 @@ def _(mo):
 
     `viz.configure` sets the directory every figure is saved into (by default
     `$FLEXSIGNAL_FIGURE_DIR`, or else `./figures`), and the formats. Then
-    `save="name"` on any plot method saves that figure there, once per
-    format; a name with folders (`"flow_cleanup/steps"`) makes them, and
-    `save=True` uses a name made from what the figure shows. The run's
+    `save="name"` on any plot method saves its figure there as it draws it,
+    once per format, and `viz.save(figure, "name")` saves one already drawn,
+    like the two above. A name with folders (`"flow_cleanup/steps"`) makes
+    them, and `save=True` uses a name made from what the figure shows. The run's
     `report` (the spec hash, flag counts and step history) is plain JSON, so
     it can go next to them.
 
@@ -264,10 +265,10 @@ def _(mo):
 
 
 @app.cell
-def _(case, json, mo, result, viz):
+def _(json, mo, result, steps_figure, viz, zoom_figure):
     viz.configure("figures/03_pipelines")
-    result.plot_steps(truth=case.clean, save="flow_cleanup/steps")
-    result.signal.plot("flow", truth=case.clean, save="flow_cleanup/result")
+    viz.save(steps_figure, "flow_cleanup/steps")
+    viz.save(zoom_figure, "flow_cleanup/frozen_run")
     figure_dir = viz.figure_settings().resolved_directory / "flow_cleanup"
     (figure_dir / "report.json").write_text(json.dumps(result.report, indent=2))
     saved_files = sorted(figure_dir.iterdir())
@@ -545,8 +546,8 @@ def _(
     # Every figure, and the report, is on disk.
     assert figure_dir.as_posix().endswith("figures/03_pipelines/flow_cleanup")
     assert [path.name for path in saved_files] == [
+        "frozen_run.png",
         "report.json",
-        "result.png",
         "steps.png",
     ]
     _removed = _trained["offset readings removed"] + _trained["good readings removed"]

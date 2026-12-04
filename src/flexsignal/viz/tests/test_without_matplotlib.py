@@ -39,6 +39,18 @@ def test_configure_changes_only_what_it_is_given(tmp_path):
 
 
 @pytest.mark.unit
+def test_configure_none_goes_back_to_the_default_directory(tmp_path):
+    old = viz.configure(tmp_path)
+    try:
+        viz.configure(None)
+        assert viz.figure_settings().directory is None
+        viz.configure(dpi=99)  # leaves the directory alone
+        assert viz.figure_settings().directory is None
+    finally:
+        viz.configure(**vars(old))
+
+
+@pytest.mark.unit
 def test_configure_refuses_no_formats():
     with pytest.raises(fs.SignalConfigError, match="format"):
         viz.configure(formats=[])
