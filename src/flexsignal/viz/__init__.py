@@ -19,9 +19,10 @@ Every one returns a matplotlib figure, which a notebook shows as is, and takes
 ``save="name"`` to save it into the directory set by :func:`configure` (or the
 ``FLEXSIGNAL_FIGURE_DIR`` environment variable, else ``./figures``).
 ``configure(autosave=True)`` saves every figure under a name made from what it
-shows. :data:`COLORS`, :func:`style` and :func:`new_figure` give figures you
-draw yourself the same look; after adding your own lines to a method's figure,
-:func:`figure_legend` gives it one legend again.
+shows. :data:`~flexsignal.viz.style.COLORS`, :func:`style` and
+:func:`new_figure` give figures you draw yourself the same look; after adding
+your own lines to a method's figure, :func:`figure_legend` gives it one
+legend again.
 
 matplotlib is an optional dependency (``pip install flex-signal[viz]``),
 imported only when a figure is drawn. This package depends on nothing above

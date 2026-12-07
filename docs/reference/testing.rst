@@ -15,6 +15,9 @@ Synthetic test data
 .. autoclass:: SyntheticCase
    :members:
 
+.. autoclass:: CaseStep
+   :members:
+
 .. autodata:: STREAMS
    :no-value:
 

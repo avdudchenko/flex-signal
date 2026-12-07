@@ -10,20 +10,28 @@ The plot methods
 ----------------
 
 .. automethod:: flexsignal.testing.synthetic.SyntheticCase.plot_steps
+   :no-index:
 
 .. automethod:: flexsignal.testing.synthetic.SyntheticCase.plot_detection
+   :no-index:
 
 .. automethod:: flexsignal.Pipeline.plot_steps
+   :no-index:
 
 .. automethod:: flexsignal.FittedPipeline.plot_steps
+   :no-index:
 
 .. automethod:: flexsignal.RunResult.plot_steps
+   :no-index:
 
 .. automethod:: flexsignal.SignalFrame.plot
+   :no-index:
 
 .. automethod:: flexsignal.eval.BacktestResult.plot
+   :no-index:
 
 .. automethod:: flexsignal.handoff.GridValues.plot
+   :no-index:
 
 .. currentmodule:: flexsignal.viz
 
@@ -42,10 +50,10 @@ Saving
 The shared look
 ---------------
 
-.. autodata:: COLORS
+.. autodata:: flexsignal.viz.style.COLORS
    :no-value:
 
-.. autodata:: PALETTE
+.. autodata:: flexsignal.viz.style.PALETTE
    :no-value:
 
 .. autofunction:: style

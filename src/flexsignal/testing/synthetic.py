@@ -170,7 +170,7 @@ class SyntheticCase:
         window: Any = None,
         timezone: str | None = None,
         title: str | None = None,
-        figsize: tuple[float, float] | None = None,
+        figsize: Any = None,
         save: Any = None,
     ) -> Any:
         """Draw every ``with_*`` call: one panel per stream it changed.
@@ -284,7 +284,7 @@ class SyntheticCase:
         window: Any = None,
         timezone: str | None = None,
         title: str | None = None,
-        figsize: tuple[float, float] | None = None,
+        figsize: Any = None,
         save: Any = None,
     ) -> Any:
         """Score a cleaner's flags against the faults this case injected.

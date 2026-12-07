@@ -73,7 +73,7 @@ def configure(
             ...). A figure drawn again overwrites its file.
 
     Returns:
-        The previous settings: ``configure(**vars(old))`` restores them.
+        The previous settings. ``configure(**vars(old))`` restores them.
 
     Raises:
         SignalConfigError: If ``formats`` is empty.

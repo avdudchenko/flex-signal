@@ -539,8 +539,8 @@ class FittedPipeline:
             base_dir: Directory for relative input file paths.
 
         Returns:
-            The input, then the frame after each step: ``len(spec.steps) + 1``
-            frames, the last of them what :meth:`transform` returns.
+            The input and then the frame after each step, ``len(spec.steps) + 1``
+            frames in all. The last is what :meth:`transform` returns.
         """
         return self._run(data, base_dir=base_dir)
 

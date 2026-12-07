@@ -64,6 +64,7 @@ intersphinx_mapping = {
     "statsmodels": ("https://www.statsmodels.org/stable/", None),
     "pydantic": ("https://docs.pydantic.dev/latest/", None),
     "flexpse": ("https://flex-pse.github.io/flex-pse/", None),
+    "matplotlib": ("https://matplotlib.org/stable/", None),
 }
 
 # Every broken cross-reference fails the build (-W in CI). Add an entry to

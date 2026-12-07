@@ -28,9 +28,10 @@ COLORS: dict[str, str] = {
     "text": "#4a5568",
     "grid": "#e2e8f0",
 }
-"""What each colour means: ``signal`` the data, ``truth`` a reference, ``fault``
-raw or removed values, ``filled`` imputed values, ``excluded`` periods left out,
-``forecast`` forecasts; ``text`` and ``grid`` are for the axes."""
+"""The colour of each kind of thing drawn. ``signal`` is the data, ``truth`` a
+reference, ``fault`` raw or removed values, ``filled`` imputed values,
+``excluded`` periods left out and ``forecast`` forecasts; ``text`` and ``grid``
+are for the axes."""
 
 PALETTE: tuple[str, ...] = (
     "#2b6cb0",
@@ -124,7 +125,7 @@ def new_figure(
 def color_cycle(
     names: Iterable[str], given: Mapping[str, str] | None = None
 ) -> dict[str, str]:
-    """Give each name a colour: from ``given`` if it's there, else :data:`PALETTE`.
+    """Give each name a colour: from ``given`` if it's there, else ``PALETTE``.
 
     Example:
         >>> from flexsignal import viz
