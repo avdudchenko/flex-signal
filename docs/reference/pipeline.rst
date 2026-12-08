@@ -21,10 +21,10 @@ Pipelines
 ---------
 
 .. autoclass:: Pipeline
-   :members: add_step, from_spec, fit, fit_transform
+   :members: add_step, from_spec, fit, fit_transform, plot_steps
 
 .. autoclass:: FittedPipeline
-   :members: transform, report, to_payload, from_payload, save, load
+   :members: transform, trace, plot_steps, report, to_payload, from_payload, save, load
 
 .. currentmodule:: flexsignal.pipeline
 

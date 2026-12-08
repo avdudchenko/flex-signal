@@ -19,7 +19,7 @@ Values per model time step
 .. autofunction:: data_window
 
 .. autoclass:: GridValues
-   :members: to_overrides, data_hash
+   :members: to_overrides, data_hash, plot
 
 .. autoclass:: GridOptions
    :no-members:
