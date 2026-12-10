@@ -22,11 +22,13 @@ SUBPACKAGES = [
     "flexsignal.handoff",
     "flexsignal.integrations",
     "flexsignal.integrations.flexpse",
+    "flexsignal.viz",
 ]
 
 # flex-pse workflows import flex-signal, so importing it must
-# not drag in flex-pse (circular imports), the pyomo/idaes stack, torch, or
-# polars. Optional backends are imported lazily, when used.
+# not drag in flex-pse (circular imports), the pyomo/idaes stack, torch,
+# polars, or matplotlib (figures import it when they're drawn). Optional
+# backends are imported lazily, when used.
 FORBIDDEN_ON_IMPORT = [
     "flexcore",
     "flexops",
@@ -37,6 +39,7 @@ FORBIDDEN_ON_IMPORT = [
     "torch",
     "polars",
     "acquirium",
+    "matplotlib",
 ]
 
 

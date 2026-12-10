@@ -25,4 +25,4 @@ Backtests
 .. autofunction:: backtest
 
 .. autoclass:: BacktestResult
-   :members: summary, to_dict
+   :members: summary, plot, to_dict

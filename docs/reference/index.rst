@@ -16,6 +16,7 @@ data). ``lint-imports`` enforces these rules.
    steps
    eval
    handoff
+   viz
    spec
    core
    io_backends
