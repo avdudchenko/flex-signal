@@ -3,7 +3,7 @@
 A :class:`Pipeline` wraps a :class:`~flexsignal.spec.SignalSpec`. Fitting runs
 the steps in order on training data. Each step's :meth:`fit` sees the data as the
 earlier steps left it, and returns a JSON-able state. A :class:`FittedPipeline`
-is the spec plus those states. It transforms new data, reports what it did, and
+is the spec plus those states. It applies them to new data, reports what it did, and
 saves itself as plain JSON, so no pickle is involved.
 
 Every step's effect is recorded in the output frame's ``history``. The pipeline
@@ -398,14 +398,28 @@ class Pipeline:
         fitted, _ = self._fit(data, base_dir, progress, run_last_forecast=False)
         return fitted
 
-    def fit_transform(
+    def run_on(
         self,
         data: DataLike = None,
         *,
         base_dir: str | Path | None = None,
         progress: Progress | None = None,
     ) -> tuple[FittedPipeline, SignalFrame]:
-        """Fit every step; return the fitted pipeline and transformed training data."""
+        """Run every step on ``data``, fitting the ones that learn from it.
+
+        Steps that learn something, such as a calibration's coefficients, learn it
+        from ``data``. Rule-based steps, such as a mask, just apply.
+
+        Args:
+            data: The data (see :func:`~flexsignal.pipeline.bind_inputs`).
+            base_dir: Directory for relative input file paths.
+            progress: Called as ``progress(fraction, message)`` after each step
+                (once, with 1.0, if there are no steps).
+
+        Returns:
+            ``(fitted, result)``: the fitted pipeline, to apply to new data with
+            :meth:`FittedPipeline.apply_to` or save, and ``data`` after every step.
+        """
         return self._fit(data, base_dir, progress, run_last_forecast=True)
 
     def _fit(
@@ -474,14 +488,14 @@ class FittedPipeline:
         """Show the name and step count."""
         return f"FittedPipeline({self.spec.name!r}, {len(self.spec.steps)} steps)"
 
-    def transform(
+    def apply_to(
         self,
         data: DataLike = None,
         *,
         base_dir: str | Path | None = None,
         progress: Progress | None = None,
     ) -> SignalFrame:
-        """Apply the fitted steps to new data.
+        """Apply the fitted steps to new data, reusing what they learned.
 
         Args:
             data: The data (see :func:`~flexsignal.pipeline.bind_inputs`).
@@ -500,9 +514,9 @@ class FittedPipeline:
             after = step.transform(sf, state)
             sf = after.with_record(step_record(i, step, sf, after, self.spec_hash))
             if progress is not None:
-                progress((i + 1) / n, f"transform {step.kind}")
+                progress((i + 1) / n, f"apply {step.kind}")
         if progress is not None and n == 0:
-            progress(1.0, "transform done")
+            progress(1.0, "apply done")
         return sf
 
     def report(self, result: SignalFrame | None = None) -> dict[str, Any]:

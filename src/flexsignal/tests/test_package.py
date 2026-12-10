@@ -22,7 +22,6 @@ SUBPACKAGES = [
     "flexsignal.handoff",
     "flexsignal.integrations",
     "flexsignal.integrations.flexpse",
-    "flexsignal.integrations.acquirium",
 ]
 
 # flex-pse workflows import flex-signal, so importing it must

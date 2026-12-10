@@ -146,7 +146,7 @@ def _(fs, raw):
         reference="B",  # the trusted stream
         fit_when="C == 0 and D == 0 and B > 0",  # when B can be trusted
     )
-    fitted, out = fs.Pipeline([calibrate]).fit_transform(raw)
+    fitted, out = fs.Pipeline([calibrate]).run_on(raw)
 
     # The result is a new stream, A_clean, next to the originals.
     out.to_pandas().loc["2025-01-12 06:45":"2025-01-12 07:15", ["A", "B", "A_clean"]]
@@ -170,7 +170,7 @@ def _(fitted, fs, mo, out, raw, rmse):
 
     `fitted` is the fitted pipeline: the spec plus the calibration's
     coefficients, saved as JSON with `fitted.save(...)` and applied to new
-    data with `fitted.transform(...)`. The rest of this tutorial looks at
+    data with `fitted.apply_to(...)`. The rest of this tutorial looks at
     what each option of `Calibrate` does.
     """)
     return
@@ -213,7 +213,7 @@ def _(FIT_WHEN, evaluate_condition, fs, pd, raw, rmse):
     def calibrated(**options):
         """Fit Calibrate on the raw data and return (fitted, corrected frame)."""
         step = fs.correct.Calibrate(target="A", reference="B", **options)
-        return fs.Pipeline([step]).fit_transform(raw)
+        return fs.Pipeline([step]).run_on(raw)
 
     _rows = []
     fit_when_outputs = {}  # choice -> (corrected A, rows used for the fit)
@@ -395,7 +395,7 @@ def _(TRUSTED, fs, np, pd, synthetic):
             refit=refit,
             prefer_reference=False,
         )
-        return fs.Pipeline([step]).fit_transform(drift_raw)[1].values["A_clean"]
+        return fs.Pipeline([step]).run_on(drift_raw)[1].values["A_clean"]
 
     drift_results = {"static": drift_run("static")}
     for _window in ["1D", "2D", "4D", "7D"]:

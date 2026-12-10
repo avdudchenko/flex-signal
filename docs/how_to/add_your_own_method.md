@@ -179,7 +179,7 @@ from pathlib import Path
 folder = Path(tempfile.mkdtemp()) / "my_methods"
 result.fitted.save(folder)
 reloaded = fs.FittedPipeline.load(folder)
-again = reloaded.transform(data.signal())
+again = reloaded.apply_to(data.signal())
 assert again.values.equals(result.signal.values)
 ```
 

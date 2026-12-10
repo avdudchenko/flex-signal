@@ -65,7 +65,7 @@ the rows where B reads high or reads 0 would drag the fit off.
 ## 3. Fit and run
 
 ```python
-fitted, clean = pipe.fit_transform(raw)
+fitted, clean = pipe.run_on(raw)
 
 print(f"A_clean is off by {error(clean.values['A_clean']):.2f} m^3/hr")
 print(clean.flag_counts()["A_clean"]["flags"])
@@ -87,7 +87,7 @@ Apply it to next week's data without refitting:
 
 ```python
 fitted.save("a_cleanup", overwrite=True)
-again = fs.FittedPipeline.load("a_cleanup").transform(raw)
+again = fs.FittedPipeline.load("a_cleanup").apply_to(raw)
 assert again.equals(clean)
 ```
 

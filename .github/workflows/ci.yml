@@ -203,7 +203,7 @@ jobs:
               "flexsignal.eval", "flexsignal.api", "flexsignal.testing",
               "flexsignal.handoff",
               "flexsignal.integrations",
-              "flexsignal.integrations.flexpse", "flexsignal.integrations.acquirium",
+              "flexsignal.integrations.flexpse",
           ]
           for name in modules:
               importlib.import_module(name)

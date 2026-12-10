@@ -403,7 +403,7 @@ def _(Path, from_json, fs, raw, tempfile):
     folder = Path(tempfile.mkdtemp()) / "my_methods"
     from_json.fitted.save(folder)
     reloaded = fs.FittedPipeline.load(folder)
-    reloaded_matches = reloaded.transform(raw).values.equals(from_json.data)
+    reloaded_matches = reloaded.apply_to(raw).values.equals(from_json.data)
     sorted(p.name for p in (folder / "fitted").iterdir())
     return (reloaded_matches,)
 

@@ -131,7 +131,7 @@ def _(clean, fs, hide_values, np):
 
     # An imputer is a step like any other: describe it, then fit and apply it.
     imputer = fs.impute.Regression("flow", features=["pressure"])
-    _, filled = fs.Pipeline([imputer]).fit_transform(masked)
+    _, filled = fs.Pipeline([imputer]).run_on(masked)
 
     # Score the fill against the values that were hidden.
     _where = hidden["flow"]
@@ -278,7 +278,7 @@ def _(COLORS, FILL_COLORS, candidates, clean, fs, gap_choice, np, pd, plt, style
             label="what the imputer sees",
         )
         for _name in _names:
-            _, _out = fs.Pipeline([candidates[_name]]).fit_transform(_masked)
+            _, _out = fs.Pipeline([candidates[_name]]).run_on(_masked)
             _ax.plot(
                 clean.index[_where],
                 _out.values["flow"].iloc[_where],
@@ -382,7 +382,7 @@ def _(GAPS, candidates, clean, fill_gap_choice, fs, hide_values, np):
     fill_hidden = _hidden["flow"].to_numpy()
     fill_masked = _masked
     fills = {
-        _name: fs.Pipeline([_step]).fit_transform(_masked)[1].values["flow"]
+        _name: fs.Pipeline([_step]).run_on(_masked)[1].values["flow"]
         for _name, _step in candidates.items()
     }
     # Split the hidden samples into the six separate gaps.

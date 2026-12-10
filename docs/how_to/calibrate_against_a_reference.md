@@ -33,7 +33,7 @@ calibrate = fs.correct.Calibrate(
     fit_when="C == 0 and D == 0 and B > 0",
     model="sklearn:HuberRegressor",      # robust to the odd bad reference value
 )
-fitted, out = fs.Pipeline([calibrate]).fit_transform(raw)
+fitted, out = fs.Pipeline([calibrate]).run_on(raw)
 print(fitted.states[0]["metrics"])
 ```
 
@@ -45,7 +45,7 @@ and a static calibration can't follow it:
 
 ```python
 check = calibrate.model_copy(update={"prefer_reference": False})
-_, predicted = fs.Pipeline([check]).fit_transform(raw)
+_, predicted = fs.Pipeline([check]).run_on(raw)
 residual = (raw.values["B"] - predicted.values["A_clean"])[trusted.to_numpy()]
 print(residual.resample("1D").mean().round(1).tolist())   # a steady trend: drift
 ```
@@ -58,7 +58,7 @@ def rmse(frame):
     return float(np.sqrt(np.mean(error.to_numpy() ** 2)))
 
 rolling = calibrate.model_copy(update={"refit": fs.correct.RollingRefit(rolling="1D")})
-_, followed = fs.Pipeline([rolling]).fit_transform(raw)
+_, followed = fs.Pipeline([rolling]).run_on(raw)
 print(f"static: {rmse(out):.1f}, rolling: {rmse(followed):.1f} m^3/hr")
 assert rmse(followed) < rmse(out)
 ```

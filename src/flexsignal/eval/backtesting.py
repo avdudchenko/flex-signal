@@ -260,9 +260,7 @@ def backtest(
     # The data as the forecast step sees it (cleaned, on its grid), from all of
     # the data: it sets the issue times and is what each forecast is scored on.
     before = single.model_copy(update={"steps": single.steps[:position]})
-    reference = (
-        Pipeline.from_spec(before).fit_transform(data_sf)[1] if position else data_sf
-    )
+    reference = Pipeline.from_spec(before).run_on(data_sf)[1] if position else data_sf
     times = _issue_times(reference, main, folds, step_every)
     # Streams known ahead stay visible after each issue time: the exog of every
     # method compared. A step can't take its own target as exog, and compared
@@ -280,7 +278,7 @@ def backtest(
             steps = list(single.steps)
             steps[position] = step
             pipe = Pipeline.from_spec(single.model_copy(update={"steps": tuple(steps)}))
-            _, result = pipe.fit_transform(fold_sf)
+            _, result = pipe.run_on(fold_sf)
             for stream in main.streams:
                 rows = result.has_flag(Flag.FORECAST)[stream].to_numpy() & (
                     result.index > issue

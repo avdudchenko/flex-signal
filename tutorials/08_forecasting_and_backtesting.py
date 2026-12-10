@@ -511,7 +511,7 @@ def _(mo):
       keeps them visible. See the how-to guide *Forecast and backtest*.
     - `Regression` can also use the target's own recent values (`lags`) and
       streams known only up to now (`past`, at a lag of at least the horizon).
-    - Save the fitted pipeline and run `transform` on tomorrow's data: it
+    - Save the fitted pipeline and run `apply_to` on tomorrow's data: it
       forecasts from the newest hour without refitting.
     """)
     return

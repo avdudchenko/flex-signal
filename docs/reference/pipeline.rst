@@ -24,7 +24,7 @@ Pipelines
    :members: add_step, from_spec, fit, fit_transform
 
 .. autoclass:: FittedPipeline
-   :members: transform, report, to_payload, from_payload, save, load
+   :members: apply_to, report, to_payload, from_payload, save, load
 
 .. currentmodule:: flexsignal.pipeline
 

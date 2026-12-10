@@ -7,6 +7,19 @@ is described in [Stability and deprecation](https://flex-pse.github.io/flex-sign
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed `Pipeline.fit_transform(data)` to `Pipeline.run_on(data)` and `FittedPipeline.transform(data)` to
+  `FittedPipeline.apply_to(data)`, so each name says what the call does to the data it is given. No release
+  had the old names, so there are no deprecated aliases. Progress messages from `apply_to` now read
+  `"apply <kind>"`. Steps keep `fit` and `transform`.
+
+### Removed
+
+- The `flexsignal.integrations.acquirium` placeholder. flex-orchestrator reads and stores Acquirium data and passes
+  flex-signal pandas data or SignalFrames, so flex-signal will not get its own Acquirium integration. `lint-imports`
+  now forbids importing `acquirium` or `polars` anywhere in the package.
+
 ## [0.1.0] - unreleased
 
 The first release. Pipelines select, clean, calibrate, impute and forecast plant timeseries data, from Python or
@@ -142,4 +155,4 @@ from JSON specs, and hand the result to flex-pse models and flex-orchestrator st
 
 - skforecast, statsforecast and mlforecast adapters: they require `pandas<3`, and flex-signal and flex-pse require
   pandas 3.
-- Acquirium sources, sinks and apps.
+- Acquirium sources, sinks and apps: flex-orchestrator handles Acquirium data.

@@ -41,7 +41,7 @@ To forecast again tomorrow without refitting, keep the fitted pipeline and give 
 ```python
 fitted = result.fitted
 fitted.save("flow_forecast", overwrite=True)
-newer = fs.FittedPipeline.load("flow_forecast").transform(case.signal())
+newer = fs.FittedPipeline.load("flow_forecast").apply_to(case.signal())
 ```
 
 ## 3. Backtest against baselines
