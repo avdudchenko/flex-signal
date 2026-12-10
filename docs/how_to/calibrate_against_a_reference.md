@@ -7,7 +7,6 @@ works.
 ## 1. Look at when the reference can be trusted
 
 ```python
-import numpy as np
 import flexsignal as fs
 from flexsignal.core import evaluate_condition
 from flexsignal.testing import synthetic
@@ -53,14 +52,12 @@ print(residual.resample("1D").mean().round(1).tolist())   # a steady trend: drif
 A rolling refit follows the drift. The synthetic data knows the true flow, so we can confirm it:
 
 ```python
-def rmse(frame):
-    error = frame.values["A_clean"] - case.underlying["A"]
-    return float(np.sqrt(np.mean(error.to_numpy() ** 2)))
-
 rolling = calibrate.model_copy(update={"refit": fs.correct.RollingRefit(rolling="1D")})
 _, followed = fs.Pipeline([rolling]).run_on(raw)
-print(f"static: {rmse(out):.1f}, rolling: {rmse(followed):.1f} m^3/hr")
-assert rmse(followed) < rmse(out)
+static = fs.eval.metrics(case.underlying["A"], out.values["A_clean"])["rmse"]
+rolling_error = fs.eval.metrics(case.underlying["A"], followed.values["A_clean"])["rmse"]
+print(f"static: {static:.1f}, rolling: {rolling_error:.1f} m^3/hr")
+assert rolling_error < static
 ```
 
 In a spec, the same step is:

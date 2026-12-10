@@ -456,6 +456,7 @@ class Pipeline:
         title: str | None = None,
         figsize: tuple[float, float] | None = None,
         save: Any = None,
+        show: bool = False,
     ) -> Any:
         """Fit the pipeline on ``data``, then draw what each step did to it.
 
@@ -473,6 +474,7 @@ class Pipeline:
             title=title,
             figsize=figsize,
             save=save,
+            show=show,
         )
 
     def _fit(
@@ -592,6 +594,7 @@ class FittedPipeline:
         title: str | None = None,
         figsize: tuple[float, float] | None = None,
         save: Any = None,
+        show: bool = False,
     ) -> Any:
         """Draw what each step did, one panel per stream it changed.
 
@@ -606,9 +609,13 @@ class FittedPipeline:
             data: The data to run the pipeline on.
             streams: One stream, several, or None for every stream a step
                 changed.
-            truth: A reference with the same stream names (e.g. a synthetic
-                case's ``clean`` data), drawn underneath.
-            window: Draw only ``(start, end)``.
+            truth: A reference drawn underneath: the name of a stream in the
+                data, e.g. ``"B"`` (from the result, else the input; under every
+                panel), ``{stream: reference}`` (under the panels it names, e.g.
+                ``{"A_clean": "B"}``), or a frame with the same stream names
+                (e.g. a synthetic case's ``clean`` data), or a Series.
+            window: Draw only ``(start, end)``, or a duration such as ``"24h"``
+                for the last 24 hours of the data.
             timezone: Show the times in this zone (default: UTC).
             base_dir: Directory for relative input file paths.
             ylabel: The y label, or ``{stream: label}`` (default: the stream
@@ -618,6 +625,9 @@ class FittedPipeline:
             save: ``"name"`` saves into the figure directory
                 (:func:`flexsignal.viz.configure`), True under
                 ``steps_<pipeline name>``; None saves only with autosave on.
+            show: Call ``plt.show()`` after drawing, so a script opens the figure
+                in a window and waits until it is closed. A notebook shows the
+                returned figure anyway, so there it does nothing.
 
         Returns:
             The matplotlib figure.
@@ -643,6 +653,8 @@ class FittedPipeline:
             title=title,
             figsize=figsize,
             save=save,
+            show=show,
+            steps=self.spec.steps,
         )
 
     def _run(
