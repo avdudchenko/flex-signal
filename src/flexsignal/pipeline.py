@@ -14,6 +14,7 @@ have to write it themselves.
 from __future__ import annotations
 
 import json
+import warnings
 from collections.abc import Callable, Mapping, Sequence
 from importlib.metadata import version as _dist_version
 from pathlib import Path
@@ -289,6 +290,15 @@ def resolve_spec(
     return load_spec(spec, base_dir=root), root
 
 
+def _renamed(old: str, new: str) -> None:
+    """Warn that ``old`` was renamed to ``new`` and goes in 0.2.0."""
+    warnings.warn(
+        f"{old} was renamed to {new}; {old} will be removed in flex-signal 0.2.0.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 class Pipeline:
     """An unfitted pipeline: a spec you can fit.
 
@@ -422,6 +432,17 @@ class Pipeline:
         """
         return self._fit(data, base_dir, progress, run_last_forecast=True)
 
+    def fit_transform(
+        self,
+        data: DataLike = None,
+        *,
+        base_dir: str | Path | None = None,
+        progress: Progress | None = None,
+    ) -> tuple[FittedPipeline, SignalFrame]:
+        """Deprecated: use :meth:`run_on`, which this calls. Removed in 0.2.0."""
+        _renamed("Pipeline.fit_transform", "Pipeline.run_on")
+        return self.run_on(data, base_dir=base_dir, progress=progress)
+
     def _fit(
         self,
         data: DataLike,
@@ -518,6 +539,17 @@ class FittedPipeline:
         if progress is not None and n == 0:
             progress(1.0, "apply done")
         return sf
+
+    def transform(
+        self,
+        data: DataLike = None,
+        *,
+        base_dir: str | Path | None = None,
+        progress: Progress | None = None,
+    ) -> SignalFrame:
+        """Deprecated: use :meth:`apply_to`, which this calls. Removed in 0.2.0."""
+        _renamed("FittedPipeline.transform", "FittedPipeline.apply_to")
+        return self.apply_to(data, base_dir=base_dir, progress=progress)
 
     def report(self, result: SignalFrame | None = None) -> dict[str, Any]:
         """Summarize the pipeline and, optionally, one result, as a JSON-able dict.

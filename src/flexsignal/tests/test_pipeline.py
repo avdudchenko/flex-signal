@@ -250,3 +250,16 @@ def test_add_step_builds_the_same_spec_as_a_list():
     with pytest.raises(ValueError, match="unknown step kind"):
         added.add_step({"kind": "no_such_step"})
     assert added.spec == from_list.spec
+
+
+@pytest.mark.unit
+def test_old_names_warn_and_match_the_new_ones():
+    sf = synthetic.plant(periods=50).signal()
+    pipe = fs.Pipeline([fs.clean.Range("flow", min=0)], name="renamed")
+    fitted, out = pipe.run_on(sf)
+    with pytest.deprecated_call(match=r"Pipeline\.fit_transform .* Pipeline\.run_on"):
+        old_fitted, old_out = pipe.fit_transform(sf)
+    assert old_fitted.states == fitted.states and old_out.equals(out)
+    with pytest.deprecated_call(match=r"FittedPipeline\.apply_to.*0\.2\.0"):
+        again = fitted.transform(sf)
+    assert again.equals(fitted.apply_to(sf))

@@ -10,9 +10,13 @@ is described in [Stability and deprecation](https://flex-pse.github.io/flex-sign
 ### Changed
 
 - Renamed `Pipeline.fit_transform(data)` to `Pipeline.run_on(data)` and `FittedPipeline.transform(data)` to
-  `FittedPipeline.apply_to(data)`, so each name says what the call does to the data it is given. No release
-  had the old names, so there are no deprecated aliases. Progress messages from `apply_to` now read
-  `"apply <kind>"`. Steps keep `fit` and `transform`.
+  `FittedPipeline.apply_to(data)`, so each name says what the call does to the data it is given. Progress
+  messages from `apply_to` now read `"apply <kind>"`. Steps keep `fit` and `transform`.
+
+### Deprecated
+
+- `Pipeline.fit_transform` and `FittedPipeline.transform` still work and give the same results, but warn with a
+  `DeprecationWarning`. They will be removed in 0.2.0; use `run_on` and `apply_to`.
 
 ### Removed
 
