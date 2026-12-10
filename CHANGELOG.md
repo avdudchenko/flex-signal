@@ -40,6 +40,9 @@ is described in [Stability and deprecation](https://flex-pse.github.io/flex-sign
 - **Plot `truth=` can name a stream, and `window=` can be a duration.** `truth="B"` draws stream B of the data
   under every panel, and `truth={"A_clean": "B"}` under the panels it names. `window="24h"` draws the last 24
   hours of the data, as `fs.select.Window(last=...)` keeps them. Both work in every `plot` and `plot_steps`.
+- **`fitted.plot_steps(out, ...)` takes the result of a run.** The streams the steps made (e.g. `A_clean`)
+  are left out of the data and made again, instead of failing with "already exists". `apply_to` still
+  refuses to overwrite them.
 
 ### Changed
 

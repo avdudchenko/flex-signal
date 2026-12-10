@@ -284,6 +284,19 @@ def test_a_calibration_shows_its_input_and_the_rows_it_fitted_on():
     assert not [lab for lab in _legend(fig) if "left out" in lab]
 
 
+def test_plot_steps_takes_a_result_that_already_has_the_made_streams():
+    raw = synthetic.abcd(seed=0).signal()
+    step = fs.correct.Calibrate(target="A", reference="B")
+    fitted, out = fs.Pipeline([step]).run_on(raw)
+    day = ("2025-01-12", "2025-01-13")
+    from_out = fitted.plot_steps(out, ["A_clean", "B", "C"], window=day)
+    from_raw = fitted.plot_steps(raw, ["A_clean", "B", "C"], window=day)
+    assert _legend(from_out) == _legend(from_raw)
+    # apply_to still refuses to overwrite a stream that already exists.
+    with pytest.raises(fs.SignalConfigError, match="already exists"):
+        fitted.apply_to(out)
+
+
 def test_counts_are_of_what_is_in_view(fitted, raw, clean, case):
     day = ("2025-01-07", "2025-01-08")
     fig = fitted.plot_steps(raw, window=day)

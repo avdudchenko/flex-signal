@@ -606,7 +606,9 @@ class FittedPipeline:
         (``pip install flex-signal[viz]``).
 
         Args:
-            data: The data to run the pipeline on.
+            data: The data to run the pipeline on. It can be the result of
+                :meth:`apply_to` (or ``run_on``): the streams the steps make,
+                e.g. ``A_clean``, are left out and made again.
             streams: One stream, several, or None for every stream a step
                 changed.
             truth: A reference drawn underneath: the name of a stream in the
@@ -643,7 +645,7 @@ class FittedPipeline:
         from flexsignal.viz.frames import plot_trace  # noqa: PLC0415
 
         return plot_trace(
-            self.trace(data, base_dir=base_dir),
+            self._run(data, base_dir=base_dir, drop_made=True),
             name=self.spec.name or "pipeline",
             streams=streams,
             truth=truth,
@@ -663,8 +665,16 @@ class FittedPipeline:
         *,
         base_dir: str | Path | None = None,
         progress: Progress | None = None,
+        drop_made: bool = False,
     ) -> list[SignalFrame]:
         sf = bind_inputs(self.spec, data, base_dir=base_dir)
+        if drop_made:
+            # Plotting the result of a run reruns the pipeline on it: leave out
+            # the streams the steps make, so they are made again, not refused.
+            made = self._made_streams()
+            keep = [c for c in sf.columns if c not in made]
+            if len(keep) < len(sf.columns):
+                sf = sf.select(keep)
         frames = [sf]
         n = len(self.spec.steps)
         for i, (step, state) in enumerate(
@@ -678,6 +688,14 @@ class FittedPipeline:
         if progress is not None and n == 0:
             progress(1.0, "apply done")
         return frames
+
+    def _made_streams(self) -> set[str]:
+        """The streams the steps added during fitting (from the fit report)."""
+        return {
+            name
+            for record in self.fit_report.get("steps", [])
+            for name in record.get("streams_added", [])
+        }
 
     def transform(
         self,
